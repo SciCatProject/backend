@@ -37,6 +37,8 @@ export interface IProposalAcceptedMessage {
 export interface ILimitsFilter {
   limit?: number;
   skip?: number;
+  sort?: Record<string, "asc" | "desc">;
+  /** @deprecated Use sort instead. Ignored when sort is supplied. */
   order?: string;
 }
 

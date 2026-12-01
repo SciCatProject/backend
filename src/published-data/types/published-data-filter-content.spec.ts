@@ -53,6 +53,27 @@ describe("Published data Swagger filter content", () => {
     );
   });
 
+  it("marks order as deprecated and directs callers to sort", () => {
+    const expectedOrder = {
+      deprecated: true,
+      description: expect.stringContaining("Migrate to sort"),
+    };
+    expect(getSwaggerPublishedDataLimitsContent()).toMatchObject({
+      "application/json": {
+        schema: { properties: { order: expectedOrder } },
+      },
+    });
+    expect(getSwaggerPublishedDataFilterContent()).toMatchObject({
+      "application/json": {
+        schema: {
+          properties: {
+            limits: { properties: { order: expectedOrder } },
+          },
+        },
+      },
+    });
+  });
+
   it("omits JSON content for SDK generation", () => {
     process.env.SDK_PACKAGE_SWAGGER_HELPERS_DISABLED = "true";
     expect(getSwaggerPublishedDataFilterContent()).toBeUndefined();

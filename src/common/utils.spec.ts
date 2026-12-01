@@ -104,6 +104,34 @@ describe("parseOrderLimits", () => {
     });
   });
 
+  it("should prioritize sort without merging legacy order or mutating input", () => {
+    const limits = {
+      limit: 10,
+      skip: 5,
+      sort: { createdAt: "desc" as const, title: "asc" as const },
+      order: "ownerGroup:asc",
+    };
+    expect(parseOrderLimits(limits)).toEqual({
+      limit: 10,
+      skip: 5,
+      sort: { createdAt: "desc", title: "asc" },
+    });
+    expect(limits.order).toBe("ownerGroup:asc");
+    expect(limits.sort).toEqual({ createdAt: "desc", title: "asc" });
+  });
+
+  it("should respect an explicitly empty sort over legacy order", () => {
+    expect(parseOrderLimits({ sort: {}, order: "ownerGroup:desc" })).toEqual({
+      sort: {},
+    });
+  });
+
+  it("should keep sort when no legacy order is supplied", () => {
+    expect(parseOrderLimits({ sort: { createdAt: "asc" } })).toEqual({
+      sort: { createdAt: "asc" },
+    });
+  });
+
   it("should parse an explicit direction", () => {
     expect(parseOrderLimits({ order: "ownerGroup:desc" })).toEqual({
       sort: { ownerGroup: "desc" },

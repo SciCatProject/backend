@@ -167,6 +167,27 @@ describe("PublishedDataController", () => {
       );
     });
 
+    it.each(["standalone", "nested"])(
+      "prioritizes sort in %s pagination",
+      async (location) => {
+        const limits = {
+          sort: { createdAt: "desc" as const },
+          order: "title:asc",
+        };
+        const query = parseQuery(
+          location === "nested"
+            ? { filter: JSON.stringify({ limits }) }
+            : { limits: JSON.stringify(limits) },
+        );
+        await controller.findAll({} as Request, query);
+        expect(parseLimitFilters(query.filter.limits)).toEqual({
+          limit: 100,
+          skip: 0,
+          sort: { createdAt: "desc" },
+        });
+      },
+    );
+
     it("keeps default pagination", () => {
       expect(parseLimitFilters(undefined)).toEqual({
         limit: 100,

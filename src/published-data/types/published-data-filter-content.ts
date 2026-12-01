@@ -16,8 +16,10 @@ export const PUBLISHED_DATA_LIMITS_SCHEMA: SchemaObject = {
     },
     order: {
       type: "string",
+      deprecated: true,
       description:
-        "Legacy field:direction syntax; overrides sort when supplied.",
+        'Legacy sorting option. Migrate to sort (e.g. {"createdAt":"desc"}). ' +
+        "Ignored when sort is supplied.",
       example: "createdAt:desc",
     },
   },

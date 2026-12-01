@@ -387,6 +387,7 @@ export const parseOrderLimits = (
 ): ILimitsFilterV4 => {
   if (!limits) return {};
   const limitFilters: ILimitsFilterV4 = structuredClone(limits);
+  if (limits.sort !== undefined) return omit(limitFilters, "order");
   if (!limits.order) return limitFilters;
   const sort: Record<string, "asc" | "desc"> = {};
   const [field, direction = "asc"] = limits.order.split(":");

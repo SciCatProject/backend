@@ -58,7 +58,15 @@ parameter remains optional and accepts the same JSON pagination object:
 
 `limit` is a property of the pagination object, not a standalone query parameter.
 Use `sort` with field names and `asc`/`desc` values, or legacy `order` with
-`field:direction` syntax. A supplied valid `order` takes precedence over `sort`.
+`field:direction` syntax. **`order` is legacy and deprecated; migrate to `sort`.**
+When both are supplied, `sort` takes precedence as a whole (including an empty
+`sort` object); the sort specifications are not merged. `order` remains supported
+as a fallback only when `sort` is absent.
+
+For example, migrate from `{"order":"createdAt:desc"}` to
+`{"sort":{"createdAt":"desc"}}` inside either pagination object. The precedence
+rule is implemented in the shared pagination helper and also applies to other
+endpoints using that helper.
 
 ## Count endpoint
 
