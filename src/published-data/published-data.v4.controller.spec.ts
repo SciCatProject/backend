@@ -14,6 +14,12 @@ import { PublishedDataService } from "./published-data.service";
 import { PublishedDataV4Controller } from "./published-data.v4.controller";
 import { PublishedData } from "./schemas/published-data.schema";
 import { ValidatorService } from "./validator.service";
+import { V4_FILTER_PIPE } from "./pipes/filter.pipe";
+import { RegisteredFilterPipe } from "./pipes/registered.pipe";
+import { parseLimitFilters } from "src/common/utils";
+import { DECORATORS } from "@nestjs/swagger/dist/constants";
+import { ParameterObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 
 class AttachmentsServiceMock {}
 
@@ -29,6 +35,7 @@ class HttpServiceMock {
 class ProposalsServiceMock {}
 
 class PublishedDataServiceMock {
+  findAll = jest.fn().mockResolvedValue([]);
   findOne = jest.fn();
   update = jest.fn();
 }
@@ -54,8 +61,10 @@ class ConfigServiceMock {
 
 describe("PublishedDataController", () => {
   let controller: PublishedDataV4Controller;
+  let testingModule: TestingModule;
   let httpService: HttpServiceMock;
   let publishedDataService: PublishedDataServiceMock;
+  let caslAbilityFactory: CaslAbilityFactoryMock;
   const defaultUrl: PublishedData = {
     doi: "10.9999/7d01b382-3198-48f8-af43-8aaa13be388a",
     _id: "",
@@ -94,11 +103,13 @@ describe("PublishedDataController", () => {
       ],
     }).compile();
 
+    testingModule = module;
     controller = await module.resolve<PublishedDataV4Controller>(
       PublishedDataV4Controller,
     );
     httpService = module.get(HttpService);
     publishedDataService = module.get(PublishedDataService);
+    caslAbilityFactory = module.get(CaslAbilityFactory);
   };
 
   beforeEach(async () => {
@@ -112,6 +123,137 @@ describe("PublishedDataController", () => {
 
   it("should be defined", () => {
     expect(controller).toBeDefined();
+  });
+
+  describe("list query compatibility", () => {
+    type ListQuery = NonNullable<
+      Parameters<PublishedDataV4Controller["findAll"]>[1]
+    >;
+
+    const parseQuery = (
+      value: Record<string, string>,
+      authenticated = true,
+    ) => {
+      let query = value as unknown as ListQuery;
+      for (const pipe of V4_FILTER_PIPE) {
+        query = pipe.transform(query) as ListQuery;
+      }
+      return new RegisteredFilterPipe({
+        isAuthenticated: () => authenticated,
+      } as Request).transform(query) as ListQuery;
+    };
+
+    it.each([
+      ["defaults", {}, {}],
+      [
+        "legacy limits",
+        { limits: '{"limit":5,"skip":2}' },
+        { limit: 5, skip: 2 },
+      ],
+      [
+        "nested limits",
+        { filter: '{"limits":{"limit":7,"skip":3}}' },
+        { limit: 7, skip: 3 },
+      ],
+      [
+        "nested limits take precedence without merging",
+        { filter: '{"limits":{"limit":7}}', limits: '{"limit":5,"skip":2}' },
+        { limit: 7 },
+      ],
+    ])("preserves %s", async (_label, input, expected) => {
+      await controller.findAll({} as Request, parseQuery(input));
+      expect(publishedDataService.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ limits: expected }),
+      );
+    });
+
+    it("keeps default pagination", () => {
+      expect(parseLimitFilters(undefined)).toEqual({
+        limit: 100,
+        skip: 0,
+        sort: {},
+      });
+    });
+
+    it.each([true, false])(
+      "preserves conditions and visibility restrictions (authenticated: %s)",
+      async (authenticated) => {
+        caslAbilityFactory.publishedDataAccess.mockReturnValue({
+          cannot: () => true,
+        });
+        const query = parseQuery(
+          {
+            filter: JSON.stringify({
+              where: {
+                status: "registered",
+                createdAt: { gte: "2026-10-01T00:00:00.000Z" },
+                "metadata.wf_02_data_files_public.value": { $ne: true },
+              },
+            }),
+          },
+          authenticated,
+        );
+        await controller.findAll({} as Request, query);
+        expect(publishedDataService.findAll).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              status: "registered",
+              createdAt: { $gte: new Date("2026-10-01T00:00:00.000Z") },
+              "metadata.wf_02_data_files_public.value": { $ne: true },
+              $or: expect.arrayContaining([
+                { status: PublishedDataStatus.PUBLIC },
+                { status: PublishedDataStatus.REGISTERED },
+                { status: PublishedDataStatus.AMENDED },
+              ]),
+            }),
+          }),
+        );
+      },
+    );
+
+    it("generates JSON query parameters in the OpenAPI document", async () => {
+      const app = testingModule.createNestApplication();
+      try {
+        const document = SwaggerModule.createDocument(
+          app,
+          new DocumentBuilder().build(),
+        );
+        const parameters = document.paths["/publisheddata"].get?.parameters;
+        for (const name of ["filter", "limits"]) {
+          expect(parameters).toContainEqual(
+            expect.objectContaining({
+              name,
+              in: "query",
+              required: false,
+              content: {
+                "application/json": expect.objectContaining({
+                  schema: expect.objectContaining({ type: "object" }),
+                }),
+              },
+            }),
+          );
+        }
+        expect(
+          document.paths["/publisheddata/count"].get?.parameters,
+        ).toContainEqual(
+          expect.objectContaining({ name: "filter", required: false }),
+        );
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("keeps filter and legacy limits optional in Swagger", () => {
+      const parameters = Reflect.getMetadata(
+        DECORATORS.API_PARAMETERS,
+        PublishedDataV4Controller.prototype.findAll,
+      ) as ParameterObject[];
+      for (const name of ["filter", "limits"]) {
+        expect(parameters).toContainEqual(
+          expect.objectContaining({ name, required: false, type: String }),
+        );
+      }
+    });
   });
 
   it("should default to public URL prefix if no 'landingPage' property is defined in the metadata", () => {

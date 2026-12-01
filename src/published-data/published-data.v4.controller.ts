@@ -64,6 +64,10 @@ import {
 } from "./schemas/published-data.schema";
 import { ValidatorService } from "./validator.service";
 import { PublishedDataConfigDto } from "./dto/published-data-config.dto";
+import {
+  getSwaggerPublishedDataFilterContent,
+  getSwaggerPublishedDataLimitsContent,
+} from "./types/published-data-filter-content";
 
 @ApiBearerAuth()
 @ApiTags("published data v4")
@@ -118,13 +122,21 @@ export class PublishedDataV4Controller {
   @Get()
   @ApiQuery({
     name: "filter",
-    description: "Database filters to apply when retrieve all published data",
+    description:
+      "JSON filter with where conditions, fields, and limits (pagination and sorting). " +
+      "filter.limits takes precedence over the standalone limits parameter.",
     required: false,
+    type: String,
+    content: getSwaggerPublishedDataFilterContent(),
   })
   @ApiQuery({
     name: "limits",
-    description: "Database limits to apply when retrieve all published data",
+    description:
+      "Optional legacy JSON pagination and sorting. Prefer filter.limits. " +
+      "Ignored when filter.limits is supplied; the two objects are not merged.",
     required: false,
+    type: String,
+    content: getSwaggerPublishedDataLimitsContent(),
   })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -179,8 +191,12 @@ export class PublishedDataV4Controller {
   @Get("/count")
   @ApiQuery({
     name: "filter",
-    description: "Database filters to apply when retrieve published data count",
+    description:
+      "JSON filter with where conditions and optional limits.limit/limits.skip, " +
+      "which apply to the count itself. Projection and sorting have no effect.",
     required: false,
+    type: String,
+    content: getSwaggerPublishedDataFilterContent(true),
   })
   @ApiResponse({
     status: HttpStatus.OK,
