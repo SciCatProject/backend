@@ -51,12 +51,13 @@ import {
 export class DatasetsPublicV4Controller {
   constructor(private datasetsService: DatasetsService) {}
 
-  addPublicFilter(filter: IDatasetFiltersV4<DatasetDocument, IDatasetFields>) {
-    if (!filter.where) {
-      filter.where = {};
-    }
-
-    filter.where = { ...filter.where, isPublished: true };
+  async addPublicAndSearchFilters(
+    filter: IDatasetFiltersV4<DatasetDocument, IDatasetFields>,
+  ) {
+    filter.where = await this.datasetsService.applyOpensearchText({
+      ...filter.where,
+      isPublished: true,
+    });
   }
 
   // GET /datasets/public
@@ -99,7 +100,7 @@ export class DatasetsPublicV4Controller {
   ) {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
 
-    this.addPublicFilter(parsedFilter);
+    await this.addPublicAndSearchFilters(parsedFilter);
 
     const datasets = await this.datasetsService.findAllComplete(parsedFilter);
 
@@ -136,7 +137,7 @@ export class DatasetsPublicV4Controller {
       facets: JSON.parse(filters.facets ?? "[]"),
     };
 
-    return this.datasetsService.fullFacet(parsedFilters);
+    return this.datasetsService.opensearchFacet(parsedFilters);
   }
 
   // GET /datasets/public/metadataKeys
@@ -223,7 +224,7 @@ export class DatasetsPublicV4Controller {
   ): Promise<OutputDatasetDto | null> {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
 
-    this.addPublicFilter(parsedFilter);
+    await this.addPublicAndSearchFilters(parsedFilter);
 
     return this.datasetsService.findOneComplete(parsedFilter);
   }
@@ -273,7 +274,7 @@ export class DatasetsPublicV4Controller {
   ) {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
 
-    this.addPublicFilter(parsedFilter);
+    await this.addPublicAndSearchFilters(parsedFilter);
 
     return this.datasetsService.count(parsedFilter);
   }
