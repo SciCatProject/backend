@@ -402,10 +402,7 @@ export class OrigDatablocksService {
   ): Promise<OrigDatablock> {
     const origDatablock = await this.create(createDatablockDto);
     if (origDatablock)
-      await this.updateDatasetSizeAndFiles(
-        origDatablock.datasetId,
-        origDatablock,
-      );
+      await this.updateDatasetSizeAndFiles(origDatablock.datasetId);
     return origDatablock;
   }
 
@@ -414,20 +411,13 @@ export class OrigDatablocksService {
     updateDatablockDto: PartialUpdateOrigDatablockDto,
     unmodifiedSince?: Date,
   ): Promise<OrigDatablock> {
-    const oldOrigDatablock = await this.findOne(filter);
-    if (!oldOrigDatablock)
-      throw new OrigDatablocksFilterNotFoundException(filter);
     const origDatablock = await this.findByIdAndUpdate(
       filter._id as string,
       updateDatablockDto,
       unmodifiedSince,
     );
     if (!origDatablock) throw new OrigDatablocksFilterNotFoundException(filter);
-    await this.updateDatasetSizeAndFiles(
-      origDatablock.datasetId,
-      origDatablock,
-      oldOrigDatablock,
-    );
+    await this.updateDatasetSizeAndFiles(origDatablock.datasetId);
     return origDatablock;
   }
 
@@ -436,24 +426,16 @@ export class OrigDatablocksService {
   ): Promise<OrigDatablock> {
     const origDatablock = await this.remove(filter);
     if (!origDatablock) throw new OrigDatablocksFilterNotFoundException(filter);
-    await this.updateDatasetSizeAndFiles(
-      origDatablock.datasetId,
-      undefined,
-      origDatablock,
-    );
+    await this.updateDatasetSizeAndFiles(origDatablock.datasetId);
     return origDatablock;
   }
 
-  private async updateDatasetSizeAndFiles(
-    pid: string,
-    newDocument?: OrigDatablock,
-    oldDocument?: OrigDatablock,
-  ): Promise<void> {
+  private async updateDatasetSizeAndFiles(pid: string): Promise<void> {
     await this.datasetsService.updateDatasetSizeAndFiles(
       pid,
-      { size: "size", numberOfFiles: "numberOfFiles" },
-      newDocument,
-      oldDocument,
+      this.origDatablockModel,
+      "size",
+      "numberOfFiles",
     );
   }
 }

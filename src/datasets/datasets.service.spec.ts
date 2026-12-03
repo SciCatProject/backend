@@ -16,7 +16,7 @@ import { MetadataKeysService } from "src/metadata-keys/metadatakeys.service";
 import { OpensearchService } from "src/opensearch/opensearch.service";
 import { REQUEST } from "@nestjs/core";
 import { NotFoundException, PreconditionFailedException } from "@nestjs/common";
-import { Datablock } from "src/datablocks/schemas/datablock.schema";
+import { OrigDatablockDocument } from "src/origdatablocks/schemas/origdatablock.schema";
 
 class InitialDatasetsServiceMock {}
 
@@ -207,69 +207,78 @@ describe("DatasetsService", () => {
   });
 
   describe("updateDatasetSizeAndFiles", () => {
+    const blockModelReturning = (totals: unknown[]) =>
+      ({
+        aggregate: jest
+          .fn()
+          .mockReturnValue({ exec: jest.fn().mockResolvedValue(totals) }),
+      }) as unknown as Model<OrigDatablockDocument>;
+
     beforeEach(() => {
       model.updateOne = jest
         .fn()
         .mockReturnValue({ exec: jest.fn().mockResolvedValue(undefined) });
     });
 
-    it("should $inc by the delta between the old and new document", async () => {
-      const oldDocument = {
-        packedSize: 800,
-        dataFileList: [],
-      } as unknown as Datablock;
-      const newDocument = {
-        packedSize: 1000,
-        dataFileList: [{}],
-      } as unknown as Datablock;
+    it("should sum the dataset's blocks and $set the totals", async () => {
+      const blockModel = blockModelReturning([
+        { size: 1500, numberOfFiles: 3 },
+      ]);
 
       await service.updateDatasetSizeAndFiles(
         "testPid",
-        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
-        newDocument,
-        oldDocument,
+        blockModel,
+        "size",
+        "numberOfFiles",
       );
 
+      expect(blockModel.aggregate).toHaveBeenCalledWith([
+        { $match: { datasetId: "testPid" } },
+        {
+          $group: {
+            _id: null,
+            size: { $sum: "$size" },
+            numberOfFiles: {
+              $sum: { $size: { $ifNull: ["$dataFileList", []] } },
+            },
+          },
+        },
+      ]);
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: "testPid" },
-        { $inc: { packedSize: 200, numberOfFilesArchived: 1 } },
+        { $set: { size: 1500, numberOfFiles: 3 } },
       );
     });
 
-    it("should treat a missing old document as zero, e.g. on create", async () => {
-      const newDocument = {
-        packedSize: 1000,
-        dataFileList: [{}, {}],
-      } as unknown as Datablock;
+    it("should sum packedSize into the archived fields for datablocks", async () => {
+      const blockModel = blockModelReturning([{ size: 800, numberOfFiles: 2 }]);
 
       await service.updateDatasetSizeAndFiles(
         "testPid",
-        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
-        newDocument,
+        blockModel,
+        "packedSize",
+        "numberOfFilesArchived",
       );
 
+      const [pipeline] = (blockModel.aggregate as jest.Mock).mock.calls[0];
+      expect(pipeline[1].$group.size).toEqual({ $sum: "$packedSize" });
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: "testPid" },
-        { $inc: { packedSize: 1000, numberOfFilesArchived: 2 } },
+        { $set: { packedSize: 800, numberOfFilesArchived: 2 } },
       );
     });
 
-    it("should treat a missing new document as zero, e.g. on remove", async () => {
-      const oldDocument = {
-        packedSize: 1000,
-        dataFileList: [{}, {}],
-      } as unknown as Datablock;
-
+    it("should $set zero when the dataset has no blocks left", async () => {
       await service.updateDatasetSizeAndFiles(
         "testPid",
-        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
-        undefined,
-        oldDocument,
+        blockModelReturning([]),
+        "size",
+        "numberOfFiles",
       );
 
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: "testPid" },
-        { $inc: { packedSize: -1000, numberOfFilesArchived: -2 } },
+        { $set: { size: 0, numberOfFiles: 0 } },
       );
     });
   });

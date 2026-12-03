@@ -104,8 +104,7 @@ export class DatablocksService {
     createDatablockDto: CreateDatablockDto,
   ): Promise<Datablock> {
     const datablock = await this.create(createDatablockDto);
-    if (datablock)
-      await this.updateDatasetSizeAndFiles(datablock.datasetId, datablock);
+    if (datablock) await this.updateDatasetSizeAndFiles(datablock.datasetId);
     return datablock;
   }
 
@@ -113,18 +112,9 @@ export class DatablocksService {
     filter: FilterQuery<DatablockDocument>,
     updateDatablockDto: PartialUpdateDatablockDto,
   ): Promise<Datablock> {
-    const oldDatablock = await this.findOne({
-      where: filter,
-      fields: { packedSize: 1, dataFileList: 1 },
-    });
-    if (!oldDatablock) throw new DatablocksFilterNotFoundException(filter);
     const datablock = await this.update(filter, updateDatablockDto);
     if (!datablock) throw new DatablocksFilterNotFoundException(filter);
-    await this.updateDatasetSizeAndFiles(
-      datablock.datasetId,
-      datablock,
-      oldDatablock,
-    );
+    await this.updateDatasetSizeAndFiles(datablock.datasetId);
     return datablock;
   }
 
@@ -133,24 +123,16 @@ export class DatablocksService {
   ): Promise<Datablock> {
     const datablock = await this.remove(filter);
     if (!datablock) throw new DatablocksFilterNotFoundException(filter);
-    await this.updateDatasetSizeAndFiles(
-      datablock.datasetId,
-      undefined,
-      datablock,
-    );
+    await this.updateDatasetSizeAndFiles(datablock.datasetId);
     return datablock;
   }
 
-  private async updateDatasetSizeAndFiles(
-    pid: string,
-    newDocument?: Datablock,
-    oldDocument?: Datablock,
-  ): Promise<void> {
+  private async updateDatasetSizeAndFiles(pid: string): Promise<void> {
     await this.datasetsService.updateDatasetSizeAndFiles(
       pid,
-      { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
-      newDocument,
-      oldDocument,
+      this.datablockModel,
+      "packedSize",
+      "numberOfFilesArchived",
     );
   }
 }

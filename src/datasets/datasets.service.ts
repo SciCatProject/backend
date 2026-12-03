@@ -70,8 +70,8 @@ import { DatasetOpenSearchDto } from "src/opensearch/dto/dataset-opensearch.dto"
 import { plainToInstance } from "class-transformer";
 import { DATASET_OPENSEARCH_PROJECTION } from "../opensearch/utils/dataset-opensearch.utils";
 import { withOCCFilter } from "./utils/occ-util";
-import { Datablock } from "src/datablocks/schemas/datablock.schema";
-import { OrigDatablock } from "src/origdatablocks/schemas/origdatablock.schema";
+import { DatablockDocument } from "src/datablocks/schemas/datablock.schema";
+import { OrigDatablockDocument } from "src/origdatablocks/schemas/origdatablock.schema";
 import { castWhereFilter } from "./utils/pipeline.util";
 import { toOpensearchDocument } from "src/opensearch/utils/opensearch.util";
 
@@ -688,24 +688,40 @@ export class DatasetsService {
     }
   }
 
-  async updateDatasetSizeAndFiles<T extends Datablock | OrigDatablock>(
+  // Recomputes the dataset's totals from all its (orig)datablocks and overwrites
+  // them, so the blocks are the only source of truth. Values sent with the dataset
+  // itself are replaced, not added to.
+  async updateDatasetSizeAndFiles(
     pid: string,
-    sizeKeys:
-      | { size: "size"; numberOfFiles: "numberOfFiles" }
-      | { size: "packedSize"; numberOfFiles: "numberOfFilesArchived" },
-    newDocument?: T,
-    oldDocument?: T,
+    model: Model<DatablockDocument> | Model<OrigDatablockDocument>,
+    sizeField: "size" | "packedSize",
+    filesField: "numberOfFiles" | "numberOfFilesArchived",
   ): Promise<void> {
-    const newSize = (newDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
-    const newFiles = newDocument?.dataFileList?.length ?? 0;
-    const oldSize = (oldDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
-    const oldFiles = oldDocument?.dataFileList?.length ?? 0;
+    const [totals] = await model
+      .aggregate<{ size: number; numberOfFiles: number }>([
+        { $match: { datasetId: pid } },
+        {
+          $group: {
+            _id: null,
+            size: { $sum: `$${sizeField}` },
+            numberOfFiles: {
+              $sum: { $size: { $ifNull: ["$dataFileList", []] } },
+            },
+          },
+        },
+      ])
+      .exec();
 
-    const delta = {
-      [sizeKeys.size]: newSize - oldSize,
-      [sizeKeys.numberOfFiles]: newFiles - oldFiles,
-    };
-
-    await this.datasetModel.updateOne({ _id: pid }, { $inc: delta }).exec();
+    await this.datasetModel
+      .updateOne(
+        { _id: pid },
+        {
+          $set: {
+            [sizeField]: totals?.size ?? 0,
+            [filesField]: totals?.numberOfFiles ?? 0,
+          },
+        },
+      )
+      .exec();
   }
 }

@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import { NotFoundException } from "@nestjs/common";
 import { REQUEST } from "@nestjs/core";
 import { getModelToken } from "@nestjs/mongoose";
 import { Test, TestingModule } from "@nestjs/testing";
@@ -114,22 +114,15 @@ describe("OrigdatablocksService", () => {
       );
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockCreateOrigDatablockDto.datasetId,
-        { size: "size", numberOfFiles: "numberOfFiles" },
-        result,
-        undefined,
+        MockOrigDatablockModel,
+        "size",
+        "numberOfFiles",
       );
     });
   });
 
   describe("updateOneAndUpdateDatasetSizeAndFileCount", () => {
-    const oldOrigDatablock: OrigDatablock = {
-      ...mockOrigDatablock,
-      size: 800,
-      dataFileList: [],
-    };
-
     it("should update the origdatablock and then update the dataset size and file count", async () => {
-      MockOrigDatablockModel.findOne.mockResolvedValue(oldOrigDatablock);
       MockOrigDatablockModel.findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockResolvedValue(mockOrigDatablock),
       });
@@ -142,27 +135,13 @@ describe("OrigdatablocksService", () => {
       expect(result).toEqual(mockOrigDatablock);
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockOrigDatablock.datasetId,
-        { size: "size", numberOfFiles: "numberOfFiles" },
-        mockOrigDatablock,
-        oldOrigDatablock,
+        MockOrigDatablockModel,
+        "size",
+        "numberOfFiles",
       );
     });
 
-    it("should throw ForbiddenException and not touch the dataset when the original origdatablock does not exist", async () => {
-      MockOrigDatablockModel.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.updateOneAndUpdateDatasetSizeAndFileCount(
-          { _id: "missing" },
-          { size: 2000 },
-        ),
-      ).rejects.toThrow(ForbiddenException);
-      expect(MockOrigDatablockModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(datasetsService.updateDatasetSizeAndFiles).not.toHaveBeenCalled();
-    });
-
-    it("should throw NotFoundException and not touch the dataset when the origdatablock disappears during update", async () => {
-      MockOrigDatablockModel.findOne.mockResolvedValue(oldOrigDatablock);
+    it("should throw NotFoundException and not touch the dataset when the origdatablock does not exist", async () => {
       MockOrigDatablockModel.findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
       });
@@ -178,7 +157,7 @@ describe("OrigdatablocksService", () => {
   });
 
   describe("removeAndUpdateDatasetSizeAndFileCount", () => {
-    it("should remove the origdatablock and then update the dataset size and file count with negated values", async () => {
+    it("should remove the origdatablock and then update the dataset size and file count", async () => {
       MockOrigDatablockModel.findOneAndDelete.mockReturnValue({
         exec: jest.fn().mockResolvedValue(mockOrigDatablock),
       });
@@ -190,9 +169,9 @@ describe("OrigdatablocksService", () => {
       expect(result).toEqual(mockOrigDatablock);
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockOrigDatablock.datasetId,
-        { size: "size", numberOfFiles: "numberOfFiles" },
-        undefined,
-        mockOrigDatablock,
+        MockOrigDatablockModel,
+        "size",
+        "numberOfFiles",
       );
     });
 
