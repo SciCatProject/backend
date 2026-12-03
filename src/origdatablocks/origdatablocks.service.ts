@@ -411,6 +411,8 @@ export class OrigDatablocksService {
     updateDatablockDto: PartialUpdateOrigDatablockDto,
     unmodifiedSince?: Date,
   ): Promise<OrigDatablock> {
+    if (!(await this.findOne(filter)))
+      throw new OrigDatablocksFilterNotFoundException(filter);
     const origDatablock = await this.findByIdAndUpdate(
       filter._id as string,
       updateDatablockDto,

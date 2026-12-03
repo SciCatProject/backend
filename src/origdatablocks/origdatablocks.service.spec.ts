@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { REQUEST } from "@nestjs/core";
 import { getModelToken } from "@nestjs/mongoose";
 import { Test, TestingModule } from "@nestjs/testing";
@@ -123,6 +123,7 @@ describe("OrigdatablocksService", () => {
 
   describe("updateOneAndUpdateDatasetSizeAndFileCount", () => {
     it("should update the origdatablock and then update the dataset size and file count", async () => {
+      MockOrigDatablockModel.findOne.mockResolvedValue(mockOrigDatablock);
       MockOrigDatablockModel.findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockResolvedValue(mockOrigDatablock),
       });
@@ -141,7 +142,21 @@ describe("OrigdatablocksService", () => {
       );
     });
 
-    it("should throw NotFoundException and not touch the dataset when the origdatablock does not exist", async () => {
+    it("should throw ForbiddenException and not update when no origdatablock matches the filter, e.g. it belongs to another dataset", async () => {
+      MockOrigDatablockModel.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.updateOneAndUpdateDatasetSizeAndFileCount(
+          { _id: "testId", datasetId: "otherPid" },
+          { size: 2000 },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(MockOrigDatablockModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(datasetsService.updateDatasetSizeAndFiles).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException and not touch the dataset when the origdatablock disappears during update", async () => {
+      MockOrigDatablockModel.findOne.mockResolvedValue(mockOrigDatablock);
       MockOrigDatablockModel.findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
       });
