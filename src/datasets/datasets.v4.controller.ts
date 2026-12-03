@@ -203,6 +203,27 @@ export class DatasetsV4Controller {
     return filter;
   }
 
+  // Access filters, then the text search through OpenSearch: admins search
+  // everything, other users their groups.
+  async addAccessAndSearchFilters(
+    user: JWTUser,
+    filter: IDatasetFiltersV4<DatasetDocument, IDatasetFields>,
+  ): Promise<IDatasetFiltersV4<DatasetDocument, IDatasetFields>> {
+    this.addAccessBasedFilters(user, filter);
+
+    const ability = this.caslAbilityFactory.datasetAccess(user);
+    const userGroups = ability.can(Action.AccessAny, DatasetClass)
+      ? undefined
+      : user.currentGroups;
+
+    filter.where = await this.datasetsService.applyOpensearchText(
+      filter.where ?? {},
+      userGroups,
+    );
+
+    return filter;
+  }
+
   findInvalidValueUnitUpdates(
     updateDto: Record<string, unknown>,
     dataset: Record<string, unknown>,
@@ -399,7 +420,7 @@ export class DatasetsV4Controller {
     queryFilter: string,
   ): Promise<PartialOutputDatasetDto[]> {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
-    const mergedFilters = this.addAccessBasedFilters(
+    const mergedFilters = await this.addAccessAndSearchFilters(
       request.user as JWTUser,
       parsedFilter,
     );
@@ -454,7 +475,7 @@ export class DatasetsV4Controller {
       facets: JSON.parse(filters.facets ?? "[]"),
     };
 
-    return this.datasetsService.fullFacet(parsedFilters);
+    return this.datasetsService.opensearchFacet(parsedFilters);
   }
 
   // GET /datasets/metadataKeys
@@ -559,7 +580,7 @@ export class DatasetsV4Controller {
   ): Promise<OutputDatasetDto | null> {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
 
-    const mergedFilters = this.addAccessBasedFilters(
+    const mergedFilters = await this.addAccessAndSearchFilters(
       request.user as JWTUser,
       parsedFilter,
     );
@@ -615,7 +636,7 @@ export class DatasetsV4Controller {
   ) {
     const parsedFilter = JSON.parse(queryFilter ?? "{}");
 
-    const finalFilters = this.addAccessBasedFilters(
+    const finalFilters = await this.addAccessAndSearchFilters(
       request.user as JWTUser,
       parsedFilter,
     );
