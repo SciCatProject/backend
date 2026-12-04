@@ -12,7 +12,7 @@ import { ConfigService } from "@nestjs/config";
 import { REQUEST } from "@nestjs/core";
 import { InjectModel } from "@nestjs/mongoose";
 import { Request } from "express";
-import { isEmpty } from "lodash";
+import { isEmpty, omit, pick } from "lodash";
 import {
   FilterQuery,
   Model,
@@ -79,6 +79,7 @@ import {
   OrigDatablockDocument,
 } from "src/origdatablocks/schemas/origdatablock.schema";
 import {
+  DATASET_SIZE_AND_FILES_FIELDS,
   DatasetSizeAndFilesUpdateMode,
   DatasetSizeKeys,
 } from "./types/dataset-size-and-files";
@@ -195,7 +196,10 @@ export class DatasetsService {
 
     const createdDataset = new this.datasetModel(
       // insert created and updated fields
-      addCreatedByFields(createDatasetDto, username),
+      addCreatedByFields(
+        omit(createDatasetDto, DATASET_SIZE_AND_FILES_FIELDS),
+        username,
+      ),
     );
 
     const savedDataset = await createdDataset.save();
@@ -472,7 +476,9 @@ export class DatasetsService {
     // TODO: This might need a discussion.
     // NOTE: _id, pid and some other fields should not be touched in any case.
     const updatedDatasetInput = {
-      ...updateDatasetDto,
+      ...omit(updateDatasetDto, DATASET_SIZE_AND_FILES_FIELDS),
+      // keep the current size and number of files, only (orig)datablocks set them
+      ...pick(existingDataset.toObject(), DATASET_SIZE_AND_FILES_FIELDS),
       pid: existingDataset.pid,
       createdBy: existingDataset.createdBy,
       createdAt: existingDataset.createdAt,
@@ -708,8 +714,8 @@ export class DatasetsService {
     const mode = this.configService.get<DatasetSizeAndFilesUpdateMode>(
       "datasetSizeAndFilesUpdateMode",
     );
-    if (mode === "none") return;
-    if (mode === "recompute") {
+    if (mode === DatasetSizeAndFilesUpdateMode.None) return;
+    if (mode === DatasetSizeAndFilesUpdateMode.Recompute) {
       await this.recomputeDatasetSizeAndFiles(pid, model, sizeKeys);
       return;
     }
@@ -727,9 +733,9 @@ export class DatasetsService {
     await this.datasetModel.updateOne({ _id: pid }, { $inc: delta }).exec();
   }
 
-  // Sums all (orig)datablocks of the dataset and overwrites its totals, so values
-  // sent with the dataset itself are replaced instead of added to. It loads every
-  // block of the dataset, so it is only cheap with few blocks per dataset.
+  // Sums the size and number of files of all the dataset's (orig)datablocks and
+  // replaces the dataset's values. Reads every block of the dataset, so it gets
+  // slower the more blocks a dataset has.
   private async recomputeDatasetSizeAndFiles(
     pid: string,
     model: Model<DatablockDocument> | Model<OrigDatablockDocument>,

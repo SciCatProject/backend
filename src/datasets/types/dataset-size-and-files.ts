@@ -1,18 +1,26 @@
-// How a dataset's size and number of files follow its (orig)datablocks,
-// set with DATASET_SIZE_AND_FILES_UPDATE_MODE:
-// increment: add each block change's difference (default, cheap)
-// recompute: sum all blocks of the dataset after each change (robust, loads every block)
-// none: leave the dataset's values as they are
-export const DATASET_SIZE_AND_FILES_UPDATE_MODES = [
-  "increment",
-  "recompute",
-  "none",
+// How a dataset's size and number of files are updated when its
+// (orig)datablocks are created, updated or deleted
+export enum DatasetSizeAndFilesUpdateMode {
+  // Default. Adds the changed block's size and number of files to the dataset.
+  Increment = "increment",
+  // Sums the size and number of files of all the dataset's blocks and replaces
+  // the dataset's values. Always correct, but slower with many blocks.
+  Recompute = "recompute",
+  // The dataset's size and number of files are not computed or used.
+  None = "none",
+}
+
+// Dataset fields that only the (orig)datablocks set. Values sent in a dataset
+// POST, PATCH or PUT are ignored.
+export const DATASET_SIZE_AND_FILES_FIELDS = [
+  "size",
+  "numberOfFiles",
+  "packedSize",
+  "numberOfFilesArchived",
 ] as const;
 
-export type DatasetSizeAndFilesUpdateMode =
-  (typeof DATASET_SIZE_AND_FILES_UPDATE_MODES)[number];
-
-// The dataset fields that origdatablocks and datablocks update
+// Dataset fields updated by origdatablocks (size, numberOfFiles) and by
+// datablocks (packedSize, numberOfFilesArchived)
 export type DatasetSizeKeys =
   | { size: "size"; numberOfFiles: "numberOfFiles" }
   | { size: "packedSize"; numberOfFiles: "numberOfFilesArchived" };

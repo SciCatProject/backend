@@ -10,6 +10,7 @@ import { CaslAbilityFactory } from "src/casl/casl-ability.factory";
 import { DatasetsAccessService } from "./datasets-access.service";
 import { Request } from "express";
 import { CreateDatasetDto } from "./dto/create-dataset.dto";
+import { UpdateDatasetDto } from "./dto/update-dataset.dto";
 import { plainToInstance } from "class-transformer";
 import { ProposalsService } from "src/proposals/proposals.service";
 import { MetadataKeysService } from "src/metadata-keys/metadatakeys.service";
@@ -185,6 +186,63 @@ describe("DatasetsService", () => {
     expect(
       (scientificMetadata["already%20encoded"] as { value: unknown }).value,
     ).toBe("Already Encoded");
+  });
+
+  it("should ignore size and number of files sent when creating a dataset", async () => {
+    (service as unknown as { request: Request }).request = {
+      user: { username: "tester" },
+      route: { path: "/datasets" },
+    } as unknown as Request;
+
+    // mockDataset has size, packedSize, numberOfFiles and numberOfFilesArchived set
+    const result = await service.create(
+      plainToInstance(CreateDatasetDto, mockDataset),
+    );
+
+    expect(result).not.toHaveProperty("size");
+    expect(result).not.toHaveProperty("packedSize");
+    expect(result).not.toHaveProperty("numberOfFiles");
+    expect(result).not.toHaveProperty("numberOfFilesArchived");
+    expect(result).toHaveProperty("datasetName", mockDataset.datasetName);
+  });
+
+  it("should keep the existing size and number of files when replacing a dataset", async () => {
+    const existing = {
+      ...mockDataset,
+      size: 5000,
+      packedSize: 4000,
+      numberOfFiles: 5,
+      numberOfFilesArchived: 4,
+    };
+    model.findOne = jest.fn().mockReturnValue({
+      exec: jest
+        .fn()
+        .mockResolvedValue({ ...existing, toObject: () => existing }),
+    });
+    model.findOneAndReplace = jest.fn().mockReturnValue({
+      exec: jest
+        .fn()
+        .mockResolvedValue({ ...existing, toObject: () => existing }),
+    });
+
+    await service.findByIdAndReplace(mockDataset.pid, {
+      ...mockDataset,
+      size: 1,
+      packedSize: 1,
+      numberOfFiles: 1,
+      numberOfFilesArchived: 1,
+    } as unknown as UpdateDatasetDto);
+
+    const [, replacement] = (model.findOneAndReplace as jest.Mock).mock
+      .calls[0];
+    expect(replacement).toEqual(
+      expect.objectContaining({
+        size: 5000,
+        packedSize: 4000,
+        numberOfFiles: 5,
+        numberOfFilesArchived: 4,
+      }),
+    );
   });
 
   it("should throw NotFoundException if no document is found", async () => {

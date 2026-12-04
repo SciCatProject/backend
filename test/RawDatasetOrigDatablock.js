@@ -537,9 +537,9 @@ describe("2000: RawDatasetOrigDatablock: Test OrigDatablocks and their relation 
 
   // Ingestors often send the totals with the dataset and then create the
   // origdatablock for the same files; the files must not be counted twice.
-  // Values that differ from the origdatablock's, so the test fails both when
-  // they are added to (master's $inc) and when they are left unchanged.
-  it("0270: adds a raw dataset that already has size and numberOfFiles set", async () => {
+  // Ingestors may send the totals with the dataset and then create the
+  // origdatablock for the same files; the files must not be counted twice.
+  it("0270: ignores size and numberOfFiles sent when creating a raw dataset", async () => {
     return request(appUrl)
       .post("/api/v3/Datasets")
       .send({
@@ -552,8 +552,8 @@ describe("2000: RawDatasetOrigDatablock: Test OrigDatablocks and their relation 
       .expect(TestData.EntryCreatedStatusCode)
       .expect("Content-Type", /json/)
       .then((res) => {
-        res.body.should.have.property("size").and.equal(1);
-        res.body.should.have.property("numberOfFiles").and.equal(1);
+        res.body.should.have.property("size").and.equal(0);
+        res.body.should.have.property("numberOfFiles").and.equal(0);
         datasetPid = encodeURIComponent(res.body["pid"]);
       });
   });

@@ -3,10 +3,7 @@ import { merge } from "lodash";
 import { DEFAULT_PROPOSAL_TYPE } from "src/proposals/schemas/proposal.schema";
 import localconfiguration from "./localconfiguration";
 import { parseBoolean } from "src/common/utils";
-import {
-  DATASET_SIZE_AND_FILES_UPDATE_MODES,
-  DatasetSizeAndFilesUpdateMode,
-} from "src/datasets/types/dataset-size-and-files";
+import { DatasetSizeAndFilesUpdateMode } from "src/datasets/types/dataset-size-and-files";
 import {
   getPolicyPublicationShiftInYears,
   getPolicyRetentionShiftInYears,
@@ -301,12 +298,12 @@ const configuration = () => {
       datasetCreationValidationEnabled,
     ),
     datasetCreationValidationRegex: datasetCreationValidationRegex,
-    // unset or unknown values fall back to "increment"
-    datasetSizeAndFilesUpdateMode: DATASET_SIZE_AND_FILES_UPDATE_MODES.includes(
-      datasetSizeAndFilesUpdateMode,
-    )
+    // unset or unknown values use "increment"
+    datasetSizeAndFilesUpdateMode: Object.values(
+      DatasetSizeAndFilesUpdateMode,
+    ).includes(datasetSizeAndFilesUpdateMode)
       ? datasetSizeAndFilesUpdateMode
-      : "increment",
+      : DatasetSizeAndFilesUpdateMode.Increment,
     logoutURL: process.env.LOGOUT_URL ?? "", // Example: http://localhost:3000/
     accessGroupsGraphQlConfig: {
       enabled: parseBoolean(
