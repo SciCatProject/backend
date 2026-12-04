@@ -64,7 +64,10 @@ import {
 } from "./types/dataset-lookup";
 import { ProposalsService } from "src/proposals/proposals.service";
 import { MetadataKeysService } from "src/metadata-keys/metadatakeys.service";
-import { OpensearchService } from "src/opensearch/opensearch.service";
+import {
+  OpensearchService,
+  SearchResult,
+} from "src/opensearch/opensearch.service";
 import type { BulkStats } from "@opensearch-project/opensearch/lib/Helpers.js";
 import { DatasetOpenSearchDto } from "src/opensearch/dto/dataset-opensearch.dto";
 import { plainToInstance } from "class-transformer";
@@ -308,12 +311,20 @@ export class DatasetsService {
     return datasets;
   }
 
+  // false when OpenSearch is disabled, empty or unreachable, so callers use MongoDB
   private async isOpensearchReady(): Promise<boolean> {
-    return (
-      this.isOsEnabled &&
-      this.opensearchService.connected() &&
-      (await this.opensearchService.isPopulated())
-    );
+    if (!this.isOsEnabled || !this.opensearchService.connected()) {
+      return false;
+    }
+    try {
+      return await this.opensearchService.isPopulated();
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch is unreachable, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
+      return false;
+    }
   }
 
   async opensearchQuery(
@@ -375,14 +386,23 @@ export class DatasetsService {
       return this.fullFacet(filters);
     }
 
-    const osResult = await this.opensearchService.search({
-      filter: {
-        text: fields.text,
-        userGroups: fields.userGroups,
-        isPublished: fields.isPublished,
-      },
-      index: this.osDefaultIndex,
-    });
+    let osResult: SearchResult;
+    try {
+      osResult = await this.opensearchService.search({
+        filter: {
+          text: fields.text,
+          userGroups: fields.userGroups,
+          isPublished: fields.isPublished,
+        },
+        index: this.osDefaultIndex,
+      });
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch facet search failed, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
+      return this.fullFacet(filters);
+    }
 
     fields.openSearchIdList = osResult.hits;
 
@@ -410,14 +430,25 @@ export class DatasetsService {
     }
 
     const isPublished = where.isPublished === true;
-    const osResult = await this.opensearchService.search({
-      filter: {
-        text,
-        isPublished,
-        userGroups: isPublished ? undefined : userGroups,
-      },
-      index: this.osDefaultIndex,
-    });
+    let osResult: SearchResult;
+    try {
+      osResult = await this.opensearchService.search({
+        filter: {
+          text,
+          // with groups, OpenSearch matches published datasets or the user's
+          // groups, like the access filter
+          isPublished: isPublished || userGroups !== undefined,
+          userGroups: isPublished ? undefined : userGroups,
+        },
+        index: this.osDefaultIndex,
+      });
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch text search failed, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
+      return where;
+    }
 
     const mongoQuery: FilterQuery<DatasetDocument> = { ...where };
     delete mongoQuery.$text;
