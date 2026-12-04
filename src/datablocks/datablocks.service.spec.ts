@@ -127,6 +127,7 @@ describe("DatablocksService", () => {
       );
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockCreateDatablockDto.datasetId,
+        model,
         { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
         result,
         undefined,
@@ -157,6 +158,7 @@ describe("DatablocksService", () => {
       expect(result).toEqual(mockDatablock);
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockDatablock.datasetId,
+        model,
         { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
         mockDatablock,
         oldDatablock,
@@ -209,6 +211,7 @@ describe("DatablocksService", () => {
       expect(result).toEqual(mockDatablock);
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         "testPid",
+        model,
         { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
         undefined,
         mockDatablock,

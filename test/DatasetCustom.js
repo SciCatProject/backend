@@ -707,8 +707,29 @@ describe("2400: CustomDataset: Custom Type Datasets", () => {
     });
   });
 
-  describe("Datasets v3 custom dataset size fields should survive unrelated patches", () => {
+  describe("Datasets custom dataset size fields are maintained from (orig)datablocks only", () => {
     let sizeFieldsPid = null;
+    const origDatablock = TestData.OrigDataBlockCorrect1;
+    const datablock = {
+      ...TestData.DataBlockCorrect,
+      archiveId: Math.random().toString(36).slice(2),
+    };
+    const sizeFieldsFromBlocks = {
+      size: origDatablock.size,
+      numberOfFiles: origDatablock.dataFileList.length,
+      packedSize: datablock.packedSize,
+      numberOfFilesArchived: datablock.dataFileList.length,
+    };
+    const sizeFieldsSentByClient = {
+      size: 12345,
+      numberOfFiles: 6,
+      packedSize: 6789,
+      numberOfFilesArchived: 3,
+    };
+    const shouldHaveSizeFields = (body, values) =>
+      Object.entries(values).forEach(([field, value]) =>
+        body.should.have.property(field).and.equal(value),
+      );
 
     it("0895: adds a new custom dataset without size, packedSize, numberOfFiles or numberOfFilesArchived and defaults them to 0", async () => {
       const { size, numberOfFiles, ...customDatasetWithoutSizeFields } =
@@ -736,59 +757,68 @@ describe("2400: CustomDataset: Custom Type Datasets", () => {
         });
     });
 
-    it("0900: adds a new custom dataset with explicit size and numberOfFiles", async () => {
-      const customDatasetWithSize = {
-        ...TestData.CustomDatasetCorrect,
-        size: 12345,
-        numberOfFiles: 6,
-      };
-
+    it("0900: ignores size, packedSize, numberOfFiles and numberOfFilesArchived sent when creating a dataset", async () => {
       return request(appUrl)
         .post("/api/v3/Datasets")
-        .send(customDatasetWithSize)
+        .send({ ...TestData.CustomDatasetCorrect, ...sizeFieldsSentByClient })
         .set("Accept", "application/json")
         .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
         .expect(TestData.EntryCreatedStatusCode)
         .expect("Content-Type", /json/)
         .then((res) => {
           res.body.should.have.property("pid").and.be.a("string");
-          res.body.should.have.property("size").and.equal(12345);
-          res.body.should.have.property("numberOfFiles").and.equal(6);
+          shouldHaveSizeFields(res.body, {
+            size: 0,
+            numberOfFiles: 0,
+            packedSize: 0,
+            numberOfFilesArchived: 0,
+          });
           sizeFieldsPid = res.body["pid"];
         });
     });
 
-    it("0910: explicitly sets packedSize and numberOfFilesArchived", async () => {
+    it("0905: adds an origdatablock and a datablock to the dataset", async () => {
+      await request(appUrl)
+        .post(
+          `/api/v3/datasets/${encodeURIComponent(sizeFieldsPid)}/origdatablocks`,
+        )
+        .send(origDatablock)
+        .set("Accept", "application/json")
+        .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+        .expect(TestData.EntryCreatedStatusCode);
+
+      return request(appUrl)
+        .post(
+          `/api/v3/datasets/${encodeURIComponent(sizeFieldsPid)}/datablocks`,
+        )
+        .send(datablock)
+        .set("Accept", "application/json")
+        .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+        .expect(TestData.EntryCreatedStatusCode);
+    });
+
+    it("0910: sets size, numberOfFiles, packedSize and numberOfFilesArchived from the blocks", async () => {
+      return request(appUrl)
+        .get(`/api/v3/Datasets/${encodeURIComponent(sizeFieldsPid)}`)
+        .set("Accept", "application/json")
+        .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+        .expect(TestData.SuccessfulGetStatusCode)
+        .expect("Content-Type", /json/)
+        .then((res) => shouldHaveSizeFields(res.body, sizeFieldsFromBlocks));
+    });
+
+    it("0915: ignores size fields sent with a v3 PATCH", async () => {
       return request(appUrl)
         .patch(`/api/v3/Datasets/${encodeURIComponent(sizeFieldsPid)}`)
-        .send({ packedSize: 6789, numberOfFilesArchived: 3 })
+        .send(sizeFieldsSentByClient)
         .set("Accept", "application/json")
         .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
         .expect(TestData.SuccessfulPatchStatusCode)
         .expect("Content-Type", /json/)
-        .then((res) => {
-          res.body.should.have.property("packedSize").and.equal(6789);
-          res.body.should.have.property("numberOfFilesArchived").and.equal(3);
-        });
+        .then((res) => shouldHaveSizeFields(res.body, sizeFieldsFromBlocks));
     });
 
-    it("0915: patches only size and preserves packedSize, numberOfFiles and numberOfFilesArchived", async () => {
-      return request(appUrl)
-        .patch(`/api/v3/Datasets/${encodeURIComponent(sizeFieldsPid)}`)
-        .send({ size: 54321 })
-        .set("Accept", "application/json")
-        .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
-        .expect(TestData.SuccessfulPatchStatusCode)
-        .expect("Content-Type", /json/)
-        .then((res) => {
-          res.body.should.have.property("size").and.equal(54321);
-          res.body.should.have.property("packedSize").and.equal(6789);
-          res.body.should.have.property("numberOfFiles").and.equal(6);
-          res.body.should.have.property("numberOfFilesArchived").and.equal(3);
-        });
-    });
-
-    it("0920: preserves size, packedSize, numberOfFiles and numberOfFilesArchived when patching an unrelated field", async () => {
+    it("0920: preserves size fields when patching an unrelated field", async () => {
       return request(appUrl)
         .patch(`/api/v3/Datasets/${encodeURIComponent(sizeFieldsPid)}`)
         .send({ datasetName: "Updated custom dataset name" })
@@ -800,11 +830,41 @@ describe("2400: CustomDataset: Custom Type Datasets", () => {
           res.body.should.have
             .property("datasetName")
             .and.equal("Updated custom dataset name");
-          res.body.should.have.property("size").and.equal(54321);
-          res.body.should.have.property("packedSize").and.equal(6789);
-          res.body.should.have.property("numberOfFiles").and.equal(6);
-          res.body.should.have.property("numberOfFilesArchived").and.equal(3);
+          shouldHaveSizeFields(res.body, sizeFieldsFromBlocks);
         });
+    });
+
+    it("0922: ignores size fields sent with a v4 PATCH", async () => {
+      return request(appUrl)
+        .patch(`/api/v4/datasets/${encodeURIComponent(sizeFieldsPid)}`)
+        .send(sizeFieldsSentByClient)
+        .auth(accessTokenAdminIngestor, { type: "bearer" })
+        .expect(TestData.SuccessfulPatchStatusCode)
+        .expect("Content-Type", /json/)
+        .then((res) => shouldHaveSizeFields(res.body, sizeFieldsFromBlocks));
+    });
+
+    it("0924: ignores size fields sent with a v4 JSON merge patch", async () => {
+      return request(appUrl)
+        .patch(`/api/v4/datasets/${encodeURIComponent(sizeFieldsPid)}`)
+        .set("Content-Type", "application/merge-patch+json")
+        .send(JSON.stringify(sizeFieldsSentByClient))
+        .auth(accessTokenAdminIngestor, { type: "bearer" })
+        .expect(TestData.SuccessfulPatchStatusCode)
+        .expect("Content-Type", /json/)
+        .then((res) => shouldHaveSizeFields(res.body, sizeFieldsFromBlocks));
+    });
+
+    it("0926: keeps the size fields when replacing the dataset with a v4 PUT", async () => {
+      const { type, ...replacement } = TestData.CustomDatasetCorrect;
+
+      return request(appUrl)
+        .put(`/api/v4/datasets/${encodeURIComponent(sizeFieldsPid)}`)
+        .send({ ...replacement, ...sizeFieldsSentByClient })
+        .auth(accessTokenAdminIngestor, { type: "bearer" })
+        .expect(TestData.SuccessfulPatchStatusCode)
+        .expect("Content-Type", /json/)
+        .then((res) => shouldHaveSizeFields(res.body, sizeFieldsFromBlocks));
     });
 
     it("0930: should delete the size fields test dataset", async () => {

@@ -120,6 +120,8 @@ import { HistoryService } from "src/history/history.service";
 import { convertGenericHistoriesToObsoleteHistories } from "src/datasets/utils/history.util";
 import { IncludeValidationPipe } from "src/common/pipes/include-validation.pipe";
 import { DATASET_LOOKUP_FIELDS } from "./types/dataset-lookup";
+import { DATASET_SIZE_AND_FILES_FIELDS } from "./types/dataset-size-and-files";
+import { omit } from "lodash";
 import { getSwaggerDatasetFilterContentV3 } from "./types/dataset-filter-content.v3";
 import { Filter } from "./decorators/filter.decorator";
 
@@ -1255,8 +1257,10 @@ export class DatasetsController {
       throw new ForbiddenException("Unauthorized to update this dataset");
     }
 
-    const updateDatasetDto = this.convertObsoleteToCurrentSchema(
-      validatedUpdateDatasetObsoleteDto,
+    // ignore size and number of files sent by the client, only (orig)datablocks set them
+    const updateDatasetDto = omit(
+      this.convertObsoleteToCurrentSchema(validatedUpdateDatasetObsoleteDto),
+      DATASET_SIZE_AND_FILES_FIELDS,
     ) as UpdateDatasetDto;
 
     const unmodifiedSince = parseDate(request.headers["if-unmodified-since"]);

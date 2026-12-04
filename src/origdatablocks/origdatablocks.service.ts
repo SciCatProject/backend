@@ -451,6 +451,7 @@ export class OrigDatablocksService {
   ): Promise<void> {
     await this.datasetsService.updateDatasetSizeAndFiles(
       pid,
+      this.origDatablockModel,
       { size: "size", numberOfFiles: "numberOfFiles" },
       newDocument,
       oldDocument,

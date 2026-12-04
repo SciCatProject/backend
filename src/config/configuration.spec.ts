@@ -105,4 +105,28 @@ describe("configuration", () => {
 
     expect(config.configSyncToDb.reload).toBe(true);
   });
+
+  describe("datasetSizeAndFilesUpdateMode", () => {
+    it("should fall back to increment when DATASET_SIZE_AND_FILES_UPDATE_MODE is not set", () => {
+      expect(configuration().datasetSizeAndFilesUpdateMode).toBe("increment");
+    });
+
+    it("should fall back to increment when DATASET_SIZE_AND_FILES_UPDATE_MODE is empty", () => {
+      process.env.DATASET_SIZE_AND_FILES_UPDATE_MODE = " ";
+
+      expect(configuration().datasetSizeAndFilesUpdateMode).toBe("increment");
+    });
+
+    it.each(["increment", "recompute", "none"])("should accept %p", (value) => {
+      process.env.DATASET_SIZE_AND_FILES_UPDATE_MODE = value;
+
+      expect(configuration().datasetSizeAndFilesUpdateMode).toBe(value);
+    });
+
+    it("should fall back to increment on an unknown DATASET_SIZE_AND_FILES_UPDATE_MODE", () => {
+      process.env.DATASET_SIZE_AND_FILES_UPDATE_MODE = "sometimes";
+
+      expect(configuration().datasetSizeAndFilesUpdateMode).toBe("increment");
+    });
+  });
 });
