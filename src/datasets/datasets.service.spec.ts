@@ -273,4 +273,92 @@ describe("DatasetsService", () => {
       );
     });
   });
+
+  describe("OpenSearch text search", () => {
+    let search: jest.Mock;
+
+    beforeEach(() => {
+      search = jest.fn().mockResolvedValue({ totalCount: 1, hits: ["pid1"] });
+      Object.assign(service as unknown as Record<string, unknown>, {
+        isOsEnabled: true,
+        osDefaultIndex: "dataset",
+        opensearchService: {
+          connected: () => true,
+          isPopulated: async () => true,
+          search,
+        },
+      });
+    });
+
+    it("should search published datasets and the user's groups for non-admins", async () => {
+      const where = await service.applyOpensearchText(
+        { $text: { $search: "water" } },
+        ["group1"],
+      );
+
+      expect(search).toHaveBeenCalledWith({
+        filter: { text: "water", isPublished: true, userGroups: ["group1"] },
+        index: "dataset",
+      });
+      expect(where).toEqual({ $and: [{ pid: { $in: ["pid1"] } }] });
+    });
+
+    it("should search only published datasets when the filter asks for them", async () => {
+      await service.applyOpensearchText({
+        $text: { $search: "water" },
+        isPublished: true,
+      });
+
+      expect(search).toHaveBeenCalledWith({
+        filter: { text: "water", isPublished: true, userGroups: undefined },
+        index: "dataset",
+      });
+    });
+
+    it("should search all datasets for admins", async () => {
+      await service.applyOpensearchText({ $text: { $search: "water" } });
+
+      expect(search).toHaveBeenCalledWith({
+        filter: { text: "water", isPublished: false, userGroups: undefined },
+        index: "dataset",
+      });
+    });
+
+    it("should keep the MongoDB text filter when OpenSearch fails", async () => {
+      search.mockRejectedValue(new Error("connection refused"));
+      const where = { $text: { $search: "water" } };
+
+      await expect(
+        service.applyOpensearchText(where, ["group1"]),
+      ).resolves.toEqual(where);
+    });
+
+    it("should keep the MongoDB text filter when OpenSearch is unreachable", async () => {
+      (
+        service as unknown as {
+          opensearchService: { isPopulated: () => Promise<boolean> };
+        }
+      ).opensearchService.isPopulated = () =>
+        Promise.reject(new Error("Connection Error"));
+      const where = { $text: { $search: "water" } };
+
+      await expect(
+        service.applyOpensearchText(where, ["group1"]),
+      ).resolves.toEqual(where);
+      expect(search).not.toHaveBeenCalled();
+    });
+
+    it("should fall back to the MongoDB facet when OpenSearch fails", async () => {
+      search.mockRejectedValue(new Error("connection refused"));
+      const fullFacet = jest
+        .spyOn(service, "fullFacet")
+        .mockResolvedValue([{ all: [] }]);
+      const filters = { fields: { text: "water" }, facets: [] };
+
+      await expect(service.opensearchFacet(filters)).resolves.toEqual([
+        { all: [] },
+      ]);
+      expect(fullFacet).toHaveBeenCalledWith(filters);
+    });
+  });
 });
