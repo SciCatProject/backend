@@ -70,8 +70,18 @@ import { DatasetOpenSearchDto } from "src/opensearch/dto/dataset-opensearch.dto"
 import { plainToInstance } from "class-transformer";
 import { DATASET_OPENSEARCH_PROJECTION } from "../opensearch/utils/dataset-opensearch.utils";
 import { withOCCFilter } from "./utils/occ-util";
-import { DatablockDocument } from "src/datablocks/schemas/datablock.schema";
-import { OrigDatablockDocument } from "src/origdatablocks/schemas/origdatablock.schema";
+import {
+  Datablock,
+  DatablockDocument,
+} from "src/datablocks/schemas/datablock.schema";
+import {
+  OrigDatablock,
+  OrigDatablockDocument,
+} from "src/origdatablocks/schemas/origdatablock.schema";
+import {
+  DatasetSizeAndFilesUpdateMode,
+  DatasetSizeKeys,
+} from "./types/dataset-size-and-files";
 import { castWhereFilter } from "./utils/pipeline.util";
 import { toOpensearchDocument } from "src/opensearch/utils/opensearch.util";
 
@@ -688,14 +698,42 @@ export class DatasetsService {
     }
   }
 
-  // Recomputes the dataset's totals from all its (orig)datablocks and overwrites
-  // them, so the blocks are the only source of truth. Values sent with the dataset
-  // itself are replaced, not added to.
-  async updateDatasetSizeAndFiles(
+  async updateDatasetSizeAndFiles<T extends Datablock | OrigDatablock>(
     pid: string,
     model: Model<DatablockDocument> | Model<OrigDatablockDocument>,
-    sizeField: "size" | "packedSize",
-    filesField: "numberOfFiles" | "numberOfFilesArchived",
+    sizeKeys: DatasetSizeKeys,
+    newDocument?: T,
+    oldDocument?: T,
+  ): Promise<void> {
+    const mode = this.configService.get<DatasetSizeAndFilesUpdateMode>(
+      "datasetSizeAndFilesUpdateMode",
+    );
+    if (mode === "none") return;
+    if (mode === "recompute") {
+      await this.recomputeDatasetSizeAndFiles(pid, model, sizeKeys);
+      return;
+    }
+
+    const newSize = (newDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
+    const newFiles = newDocument?.dataFileList?.length ?? 0;
+    const oldSize = (oldDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
+    const oldFiles = oldDocument?.dataFileList?.length ?? 0;
+
+    const delta = {
+      [sizeKeys.size]: newSize - oldSize,
+      [sizeKeys.numberOfFiles]: newFiles - oldFiles,
+    };
+
+    await this.datasetModel.updateOne({ _id: pid }, { $inc: delta }).exec();
+  }
+
+  // Sums all (orig)datablocks of the dataset and overwrites its totals, so values
+  // sent with the dataset itself are replaced instead of added to. It loads every
+  // block of the dataset, so it is only cheap with few blocks per dataset.
+  private async recomputeDatasetSizeAndFiles(
+    pid: string,
+    model: Model<DatablockDocument> | Model<OrigDatablockDocument>,
+    sizeKeys: DatasetSizeKeys,
   ): Promise<void> {
     const [totals] = await model
       .aggregate<{ size: number; numberOfFiles: number }>([
@@ -703,7 +741,7 @@ export class DatasetsService {
         {
           $group: {
             _id: null,
-            size: { $sum: `$${sizeField}` },
+            size: { $sum: `$${sizeKeys.size}` },
             numberOfFiles: {
               $sum: { $size: { $ifNull: ["$dataFileList", []] } },
             },
@@ -717,8 +755,8 @@ export class DatasetsService {
         { _id: pid },
         {
           $set: {
-            [sizeField]: totals?.size ?? 0,
-            [filesField]: totals?.numberOfFiles ?? 0,
+            [sizeKeys.size]: totals?.size ?? 0,
+            [sizeKeys.numberOfFiles]: totals?.numberOfFiles ?? 0,
           },
         },
       )

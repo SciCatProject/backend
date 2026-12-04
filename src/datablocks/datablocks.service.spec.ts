@@ -128,14 +128,24 @@ describe("DatablocksService", () => {
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockCreateDatablockDto.datasetId,
         model,
-        "packedSize",
-        "numberOfFilesArchived",
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        result,
+        undefined,
       );
     });
   });
 
   describe("updateOneAndUpdateDatasetSizeAndFileCount", () => {
-    it("should update the datablock and then update the dataset size and file count", async () => {
+    const oldDatablock: Datablock = {
+      ...mockDatablock,
+      packedSize: 800,
+      dataFileList: [],
+    };
+
+    it("should update the datablock and then update the dataset size and file count by the delta", async () => {
+      (model.findOne as jest.Mock).mockReturnValue({
+        exec: jest.fn().mockResolvedValue(oldDatablock),
+      });
       (model.findOneAndUpdate as jest.Mock).mockReturnValue({
         exec: jest.fn().mockResolvedValue(mockDatablock),
       });
@@ -149,12 +159,31 @@ describe("DatablocksService", () => {
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         mockDatablock.datasetId,
         model,
-        "packedSize",
-        "numberOfFilesArchived",
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        mockDatablock,
+        oldDatablock,
       );
     });
 
-    it("should throw NotFoundException and not touch the dataset when the datablock does not exist", async () => {
+    it("should throw NotFoundException and not touch the dataset when the original datablock does not exist", async () => {
+      (model.findOne as jest.Mock).mockReturnValue({
+        exec: jest.fn().mockResolvedValue(null),
+      });
+
+      await expect(
+        service.updateOneAndUpdateDatasetSizeAndFileCount(
+          { _id: "missing" },
+          { size: 2000 },
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(datasetsService.updateDatasetSizeAndFiles).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException and not touch the dataset when the datablock disappears during update", async () => {
+      (model.findOne as jest.Mock).mockReturnValue({
+        exec: jest.fn().mockResolvedValue(oldDatablock),
+      });
       (model.findOneAndUpdate as jest.Mock).mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
       });
@@ -170,7 +199,7 @@ describe("DatablocksService", () => {
   });
 
   describe("removeAndUpdateDatasetSizeAndFileCount", () => {
-    it("should remove the datablock and then update the dataset size and file count", async () => {
+    it("should remove the datablock and then update the dataset size and file count with negated values", async () => {
       (model.findOneAndDelete as jest.Mock).mockReturnValue({
         exec: jest.fn().mockResolvedValue(mockDatablock),
       });
@@ -183,8 +212,9 @@ describe("DatablocksService", () => {
       expect(datasetsService.updateDatasetSizeAndFiles).toHaveBeenCalledWith(
         "testPid",
         model,
-        "packedSize",
-        "numberOfFilesArchived",
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        undefined,
+        mockDatablock,
       );
     });
 

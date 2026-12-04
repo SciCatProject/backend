@@ -537,27 +537,28 @@ describe("2000: RawDatasetOrigDatablock: Test OrigDatablocks and their relation 
 
   // Ingestors often send the totals with the dataset and then create the
   // origdatablock for the same files; the files must not be counted twice.
+  // Values that differ from the origdatablock's, so the test fails both when
+  // they are added to (master's $inc) and when they are left unchanged.
   it("0270: adds a raw dataset that already has size and numberOfFiles set", async () => {
     return request(appUrl)
       .post("/api/v3/Datasets")
       .send({
         ...TestData.RawCorrect,
-        size: origDatablockData1.size,
-        numberOfFiles: origDatablockData1.dataFileList.length,
+        size: 1,
+        numberOfFiles: 1,
       })
       .set("Accept", "application/json")
       .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
       .expect(TestData.EntryCreatedStatusCode)
       .expect("Content-Type", /json/)
       .then((res) => {
-        res.body.should.have
-          .property("size")
-          .and.equal(origDatablockData1.size);
+        res.body.should.have.property("size").and.equal(1);
+        res.body.should.have.property("numberOfFiles").and.equal(1);
         datasetPid = encodeURIComponent(res.body["pid"]);
       });
   });
 
-  it("0280: adds an origDatablock for the same files", async () => {
+  it("0280: adds an origDatablock to that dataset", async () => {
     return request(appUrl)
       .post(`/api/v3/datasets/${datasetPid}/origdatablocks`)
       .send(origDatablockData1)
@@ -567,7 +568,7 @@ describe("2000: RawDatasetOrigDatablock: Test OrigDatablocks and their relation 
       .expect("Content-Type", /json/);
   });
 
-  it("0290: dataset size and numberOfFiles should match the origDatablock, not be doubled", async () => {
+  it("0290: dataset size and numberOfFiles should be replaced by the origDatablock's, not added to", async () => {
     return request(appUrl)
       .get("/api/v3/Datasets/" + datasetPid)
       .set("Accept", "application/json")

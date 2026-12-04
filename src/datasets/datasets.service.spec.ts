@@ -16,7 +16,10 @@ import { MetadataKeysService } from "src/metadata-keys/metadatakeys.service";
 import { OpensearchService } from "src/opensearch/opensearch.service";
 import { REQUEST } from "@nestjs/core";
 import { NotFoundException, PreconditionFailedException } from "@nestjs/common";
-import { OrigDatablockDocument } from "src/origdatablocks/schemas/origdatablock.schema";
+import {
+  Datablock,
+  DatablockDocument,
+} from "src/datablocks/schemas/datablock.schema";
 
 class InitialDatasetsServiceMock {}
 
@@ -114,6 +117,7 @@ mockDatasetModel.collection = { name: "Dataset" };
 describe("DatasetsService", () => {
   let service: DatasetsService;
   let model: Model<DatasetClass>;
+  let configService: ConfigService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -140,6 +144,7 @@ describe("DatasetsService", () => {
 
     service = await module.resolve<DatasetsService>(DatasetsService);
     model = module.get<Model<DatasetClass>>(getModelToken("DatasetClass"));
+    configService = module.get<ConfigService>(ConfigService);
   });
 
   it("should be defined", () => {
@@ -207,29 +212,52 @@ describe("DatasetsService", () => {
   });
 
   describe("updateDatasetSizeAndFiles", () => {
-    const blockModelReturning = (totals: unknown[]) =>
-      ({
-        aggregate: jest
-          .fn()
-          .mockReturnValue({ exec: jest.fn().mockResolvedValue(totals) }),
-      }) as unknown as Model<OrigDatablockDocument>;
+    let blockModel: Model<DatablockDocument>;
+    const useMode = (mode: string | undefined) =>
+      jest
+        .spyOn(configService, "get")
+        .mockImplementation((key: string) =>
+          key === "datasetSizeAndFilesUpdateMode" ? mode : undefined,
+        );
 
     beforeEach(() => {
       model.updateOne = jest
         .fn()
         .mockReturnValue({ exec: jest.fn().mockResolvedValue(undefined) });
+      blockModel = {
+        aggregate: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue([{ size: 1500, numberOfFiles: 3 }]),
+        }),
+      } as unknown as Model<DatablockDocument>;
     });
 
-    it("should sum the dataset's blocks and $set the totals", async () => {
-      const blockModel = blockModelReturning([
-        { size: 1500, numberOfFiles: 3 },
-      ]);
+    afterEach(() => jest.restoreAllMocks());
+
+    it("should $inc when no mode is configured (increment is the default)", async () => {
+      useMode(undefined);
 
       await service.updateDatasetSizeAndFiles(
         "testPid",
         blockModel,
-        "size",
-        "numberOfFiles",
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        { packedSize: 1000, dataFileList: [{}] } as unknown as Datablock,
+      );
+
+      expect(blockModel.aggregate).not.toHaveBeenCalled();
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: "testPid" },
+        { $inc: { packedSize: 1000, numberOfFilesArchived: 1 } },
+      );
+    });
+
+    it("should sum all blocks and $set the totals in recompute mode", async () => {
+      useMode("recompute");
+
+      await service.updateDatasetSizeAndFiles(
+        "testPid",
+        blockModel,
+        { size: "size", numberOfFiles: "numberOfFiles" },
+        { size: 1000, dataFileList: [{}] } as unknown as Datablock,
       );
 
       expect(blockModel.aggregate).toHaveBeenCalledWith([
@@ -250,35 +278,100 @@ describe("DatasetsService", () => {
       );
     });
 
-    it("should sum packedSize into the archived fields for datablocks", async () => {
-      const blockModel = blockModelReturning([{ size: 800, numberOfFiles: 2 }]);
+    it("should $set zero in recompute mode when the dataset has no blocks left", async () => {
+      useMode("recompute");
+      (blockModel.aggregate as jest.Mock).mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
 
       await service.updateDatasetSizeAndFiles(
         "testPid",
         blockModel,
-        "packedSize",
-        "numberOfFilesArchived",
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        undefined,
+        { packedSize: 1000, dataFileList: [{}] } as unknown as Datablock,
       );
 
-      const [pipeline] = (blockModel.aggregate as jest.Mock).mock.calls[0];
-      expect(pipeline[1].$group.size).toEqual({ $sum: "$packedSize" });
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: "testPid" },
-        { $set: { packedSize: 800, numberOfFilesArchived: 2 } },
+        { $set: { packedSize: 0, numberOfFilesArchived: 0 } },
       );
     });
 
-    it("should $set zero when the dataset has no blocks left", async () => {
+    it("should not touch the dataset in none mode", async () => {
+      useMode("none");
+
       await service.updateDatasetSizeAndFiles(
         "testPid",
-        blockModelReturning([]),
-        "size",
-        "numberOfFiles",
+        blockModel,
+        { size: "size", numberOfFiles: "numberOfFiles" },
+        { size: 1000, dataFileList: [{}] } as unknown as Datablock,
+      );
+
+      expect(blockModel.aggregate).not.toHaveBeenCalled();
+      expect(model.updateOne).not.toHaveBeenCalled();
+    });
+
+    it("should $inc by the delta between the old and new document", async () => {
+      const oldDocument = {
+        packedSize: 800,
+        dataFileList: [],
+      } as unknown as Datablock;
+      const newDocument = {
+        packedSize: 1000,
+        dataFileList: [{}],
+      } as unknown as Datablock;
+
+      await service.updateDatasetSizeAndFiles(
+        "testPid",
+        blockModel,
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        newDocument,
+        oldDocument,
       );
 
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: "testPid" },
-        { $set: { size: 0, numberOfFiles: 0 } },
+        { $inc: { packedSize: 200, numberOfFilesArchived: 1 } },
+      );
+    });
+
+    it("should treat a missing old document as zero, e.g. on create", async () => {
+      const newDocument = {
+        packedSize: 1000,
+        dataFileList: [{}, {}],
+      } as unknown as Datablock;
+
+      await service.updateDatasetSizeAndFiles(
+        "testPid",
+        blockModel,
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        newDocument,
+      );
+
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: "testPid" },
+        { $inc: { packedSize: 1000, numberOfFilesArchived: 2 } },
+      );
+    });
+
+    it("should treat a missing new document as zero, e.g. on remove", async () => {
+      const oldDocument = {
+        packedSize: 1000,
+        dataFileList: [{}, {}],
+      } as unknown as Datablock;
+
+      await service.updateDatasetSizeAndFiles(
+        "testPid",
+        blockModel,
+        { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
+        undefined,
+        oldDocument,
+      );
+
+      expect(model.updateOne).toHaveBeenCalledWith(
+        { _id: "testPid" },
+        { $inc: { packedSize: -1000, numberOfFilesArchived: -2 } },
       );
     });
   });
