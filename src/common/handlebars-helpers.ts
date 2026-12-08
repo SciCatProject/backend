@@ -187,7 +187,8 @@ export function regexMatches(
  * Syntax: `replace text pattern replacement [flags]`
  *
  * The replacement may reference capture groups (eg `$1`). Null or undefined text is
- * treated as an empty string. If the pattern or flags are invalid then a warning is
+ * treated as an empty string, and matches are removed if the replacement is omitted.
+ * If the pattern is missing, or the pattern or flags are invalid, then a warning is
  * logged and the text is returned unchanged.
  *
  * Example:
@@ -195,23 +196,26 @@ export function regexMatches(
  *
  * @param text input text
  * @param pattern regular expression
- * @param replacement replacement string
- * @param args optional regex flags (default "g"), followed by the handlebars options
+ * @param args replacement string, optional regex flags (default "g"), and the
+ *   handlebars options
  * @returns text with matches replaced
  */
 export function regexReplace(
   text: string | null | undefined,
-  pattern: string,
-  replacement: string | null | undefined,
+  pattern: unknown,
   ...args: unknown[]
 ): string {
   args.pop() as HelperOptions; // Remove options
-  const flags = (args.pop() as string | undefined) ?? "g";
+  const [replacement, flags] = args as (string | null | undefined)[];
   const input = String(text ?? "");
 
   let regex: RegExp;
   try {
-    regex = RegExp(pattern, flags);
+    // RegExp(undefined) would match the empty string at every position
+    if (typeof pattern !== "string") {
+      throw new TypeError("pattern must be a string");
+    }
+    regex = RegExp(pattern, flags ?? "g");
   } catch (error) {
     Logger.warn(
       `Invalid regular expression in "replace" helper: ${(error as Error).message}`,

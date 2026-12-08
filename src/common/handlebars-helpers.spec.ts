@@ -60,7 +60,7 @@ describe("handlebars helpers", () => {
       ).toBe("12:ab 34:cd");
     });
 
-    it("should remove matches if the replacement is empty or undefined", () => {
+    it("should remove matches if the replacement is empty, undefined or omitted", () => {
       const context = { text: "[E123] Disk full" };
       const pattern = '"^\\[E\\d+\\]\\s*"';
 
@@ -70,6 +70,7 @@ describe("handlebars helpers", () => {
       expect(render(`{{replace text ${pattern} missing}}`, context)).toBe(
         "Disk full",
       );
+      expect(render(`{{replace text ${pattern}}}`, context)).toBe("Disk full");
     });
 
     it.each([null, undefined])("should treat %s as an empty string", (text) => {
@@ -89,6 +90,8 @@ describe("handlebars helpers", () => {
     it.each([
       ["pattern", '{{replace text "(" "x"}}'],
       ["flags", '{{replace text "a" "x" "invalid"}}'],
+      ["undefined pattern", '{{replace text missing "x"}}'],
+      ["omitted pattern", "{{replace text}}"],
     ])("should warn and return the text for invalid %s", (_, template) => {
       const warn = jest.spyOn(Logger, "warn").mockImplementation();
 
