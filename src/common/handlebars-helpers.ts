@@ -3,6 +3,7 @@
  *
  * Helpers should be registered in app.module.ts
  */
+import { Logger } from "@nestjs/common";
 import * as hb from "handlebars";
 import { JobClass } from "src/jobs/schemas/job.schema";
 import { JobParams } from "src/jobs/types/job-types.enum";
@@ -179,6 +180,48 @@ export function regexMatches(
   const flags = args.pop() as string | undefined;
   return RegExp(regex, flags).test(query);
 }
+
+/**
+ * Replace text matching a regular expression
+ *
+ * Syntax: `replace text pattern replacement [flags]`
+ *
+ * The replacement may reference capture groups (eg `$1`). Null or undefined text is
+ * treated as an empty string. If the pattern or flags are invalid then a warning is
+ * logged and the text is returned unchanged.
+ *
+ * Example:
+ *   `{{replace job.contactEmail "^.*@" "***@"}}` produces `***@example.com`
+ *
+ * @param text input text
+ * @param pattern regular expression
+ * @param replacement replacement string
+ * @param args optional regex flags (default "g"), followed by the handlebars options
+ * @returns text with matches replaced
+ */
+export function regexReplace(
+  text: string | null | undefined,
+  pattern: string,
+  replacement: string | null | undefined,
+  ...args: unknown[]
+): string {
+  args.pop() as HelperOptions; // Remove options
+  const flags = (args.pop() as string | undefined) ?? "g";
+  const input = String(text ?? "");
+
+  let regex: RegExp;
+  try {
+    regex = RegExp(pattern, flags);
+  } catch (error) {
+    Logger.warn(
+      `Invalid regular expression in "replace" helper: ${(error as Error).message}`,
+      "HandlebarsHelpers",
+    );
+    return input;
+  }
+  return input.replace(regex, replacement ?? "");
+}
+
 export const handlebarsHelpers: hb.HelperDeclareSpec = {
   unwrapJSON: unwrapJSON,
   keyToWord: formatCamelCase,
@@ -188,6 +231,7 @@ export const handlebarsHelpers: hb.HelperDeclareSpec = {
   not: (a: unknown) => !parseBoolean(a),
   concat: (...args: unknown[]) => args.slice(0, -1).join(""),
   matches: regexMatches,
+  replace: regexReplace,
   default: (query: unknown, def: unknown) => query || def,
   jsonify: jsonify,
   job_v3: job_v3,
