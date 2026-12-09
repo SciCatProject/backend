@@ -177,12 +177,12 @@ export class DatasetsV4Controller {
       throw new ForbiddenException("Unauthorized access");
     } else if (!canViewAny && canView) {
       filter.where = filter.where ?? {};
+      // Note: sharedWith is no longer used, so it is not part of the access filter
       if (filter.where["$and"]) {
         filter.where["$and"].push({
           $or: [
             { ownerGroup: { $in: user.currentGroups } },
             { accessGroups: { $in: user.currentGroups } },
-            { sharedWith: { $in: [user.email] } },
             { isPublished: true },
           ],
         });
@@ -192,7 +192,6 @@ export class DatasetsV4Controller {
             $or: [
               { ownerGroup: { $in: user.currentGroups } },
               { accessGroups: { $in: user.currentGroups } },
-              { sharedWith: { $in: [user.email] } },
               { isPublished: true },
             ],
           },
