@@ -1146,6 +1146,29 @@ describe("2500: Datasets v4 tests", () => {
           res.body.count.should.be.greaterThan(0);
         });
     });
+
+    it("0402: caps the dataset count", async () => {
+      const where = {
+        datasetName: {
+          $in: [
+            TestData.DerivedCorrectV4.datasetName,
+            TestData.RawCorrectV4.datasetName,
+          ],
+        },
+      };
+      const uncapped = await request(appUrl)
+        .get("/api/v4/datasets/count")
+        .query({ filter: JSON.stringify({ where }) })
+        .auth(accessTokenAdminIngestor, { type: "bearer" })
+        .expect(TestData.SuccessfulGetStatusCode);
+      uncapped.body.count.should.be.greaterThan(1);
+
+      await request(appUrl)
+        .get("/api/v4/datasets/count")
+        .query({ filter: JSON.stringify({ where, limits: { limit: 1 } }) })
+        .auth(accessTokenAdminIngestor, { type: "bearer" })
+        .expect(TestData.SuccessfulGetStatusCode, { count: 1 });
+    });
   });
 
   describe("Datasets v4 findById tests", () => {

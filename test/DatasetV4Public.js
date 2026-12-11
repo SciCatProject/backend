@@ -493,6 +493,27 @@ describe("2600: Datasets v4 public endpoints tests", () => {
           res.body.count.should.be.greaterThan(0);
         });
     });
+
+    it("0402: caps the public dataset count", async () => {
+      const where = {
+        datasetName: {
+          $in: [
+            TestData.DerivedCorrectV4.datasetName,
+            TestData.RawCorrectV4.datasetName,
+          ],
+        },
+      };
+      const uncapped = await request(appUrl)
+        .get("/api/v4/datasets/public/count")
+        .query({ filter: JSON.stringify({ where }) })
+        .expect(TestData.SuccessfulGetStatusCode);
+      uncapped.body.count.should.be.greaterThan(1);
+
+      await request(appUrl)
+        .get("/api/v4/datasets/public/count")
+        .query({ filter: JSON.stringify({ where, limits: { limit: 1 } }) })
+        .expect(TestData.SuccessfulGetStatusCode, { count: 1 });
+    });
   });
 
   describe("Datasets v4 public findById tests", () => {
