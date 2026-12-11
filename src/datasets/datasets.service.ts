@@ -64,7 +64,10 @@ import {
 } from "./types/dataset-lookup";
 import { ProposalsService } from "src/proposals/proposals.service";
 import { MetadataKeysService } from "src/metadata-keys/metadatakeys.service";
-import { OpensearchService } from "src/opensearch/opensearch.service";
+import {
+  OpensearchService,
+  SearchResult,
+} from "src/opensearch/opensearch.service";
 import type { BulkStats } from "@opensearch-project/opensearch/lib/Helpers.js";
 import { DatasetOpenSearchDto } from "src/opensearch/dto/dataset-opensearch.dto";
 import { plainToInstance } from "class-transformer";
@@ -308,18 +311,29 @@ export class DatasetsService {
     return datasets;
   }
 
+  // false when OpenSearch is disabled, empty or unreachable, so callers use MongoDB
+  private async isOpensearchReady(): Promise<boolean> {
+    if (!this.isOsEnabled || !this.opensearchService.connected()) {
+      return false;
+    }
+    try {
+      return await this.opensearchService.isPopulated();
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch is unreachable, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
+      return false;
+    }
+  }
+
   async opensearchQuery(
     filter: IFilters<DatasetDocument, IDatasetFields>,
   ): Promise<DatasetDocument[] | null> {
     const { text, isPublished, userGroups } = filter.fields || {};
     const modifiers: QueryOptions = parseLimitFilters(filter.limits);
 
-    if (
-      !this.isOsEnabled ||
-      !filter.fields?.text ||
-      !this.opensearchService.connected() ||
-      !(await this.opensearchService.isPopulated())
-    ) {
+    if (!filter.fields?.text || !(await this.isOpensearchReady())) {
       return this.fullquery(filter);
     }
 
@@ -327,10 +341,6 @@ export class DatasetsService {
       filter: { text, userGroups, isPublished },
       index: this.osDefaultIndex,
     });
-
-    if (!osResult) {
-      return this.fullquery(filter);
-    }
 
     const mongoQuery: FilterQuery<DatasetDocument> =
       createFullqueryFilter<DatasetDocument>(
@@ -372,25 +382,25 @@ export class DatasetsService {
     const fields = filters.fields ?? {};
     const facets = filters.facets ?? [];
 
-    if (
-      !this.isOsEnabled ||
-      !filters.fields?.text ||
-      !this.opensearchService.connected() ||
-      !(await this.opensearchService.isPopulated())
-    ) {
+    if (!filters.fields?.text || !(await this.isOpensearchReady())) {
       return this.fullFacet(filters);
     }
 
-    const osResult = await this.opensearchService.search({
-      filter: {
-        text: fields.text,
-        userGroups: fields.userGroups,
-        isPublished: fields.isPublished,
-      },
-      index: this.osDefaultIndex,
-    });
-
-    if (!osResult) {
+    let osResult: SearchResult;
+    try {
+      osResult = await this.opensearchService.search({
+        filter: {
+          text: fields.text,
+          userGroups: fields.userGroups,
+          isPublished: fields.isPublished,
+        },
+        index: this.osDefaultIndex,
+      });
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch facet search failed, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
       return this.fullFacet(filters);
     }
 
@@ -403,6 +413,51 @@ export class DatasetsService {
     >(this.datasetModel, "pid", fields, facets, "");
 
     return await this.datasetModel.aggregate(pipeline).exec();
+  }
+
+  // Replaces a $text search in a v4 where filter with the pids OpenSearch matched,
+  // as opensearchQuery does for v3. The filter is returned unchanged when OpenSearch
+  // can't be used, so MongoDB's $text answers instead.
+  // Access as in the v3 fullquery: published datasets when the filter asks for them,
+  // otherwise the given groups, or everything when no groups are given (admins).
+  async applyOpensearchText(
+    where: FilterQuery<DatasetDocument>,
+    userGroups?: string[],
+  ): Promise<FilterQuery<DatasetDocument>> {
+    const text = where.$text?.$search;
+    if (!text || !(await this.isOpensearchReady())) {
+      return where;
+    }
+
+    const isPublished = where.isPublished === true;
+    let osResult: SearchResult;
+    try {
+      osResult = await this.opensearchService.search({
+        filter: {
+          text,
+          // with groups, OpenSearch matches published datasets or the user's
+          // groups, like the access filter
+          isPublished: isPublished || userGroups !== undefined,
+          userGroups: isPublished ? undefined : userGroups,
+        },
+        index: this.osDefaultIndex,
+      });
+    } catch (error) {
+      Logger.warn(
+        `OpenSearch text search failed, using MongoDB instead: ${error}`,
+        "DatasetsService",
+      );
+      return where;
+    }
+
+    const mongoQuery: FilterQuery<DatasetDocument> = { ...where };
+    delete mongoQuery.$text;
+    mongoQuery.$and = [
+      ...(mongoQuery.$and ?? []),
+      { pid: { $in: osResult.hits } },
+    ];
+
+    return mongoQuery;
   }
 
   async updateAll(
