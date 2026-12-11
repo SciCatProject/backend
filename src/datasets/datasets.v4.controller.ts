@@ -576,7 +576,7 @@ export class DatasetsV4Controller {
   @ApiOperation({
     summary: "It returns the number of datasets.",
     description:
-      "It returns a number of datasets matching the where filter if provided. Optional filter.limits.limit caps counting at the supplied number. Omit it or use 0 to count all matches.",
+      "It returns a number of datasets matching the where filter if provided. Optional filter.limits.limit caps counting at the supplied number. Omit it or use 0 to count all matches. The count ignores filter.limits.skip and filter.limits.sort.",
   })
   @ApiQuery({
     name: "filter",
