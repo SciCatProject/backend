@@ -534,4 +534,63 @@ describe("2000: RawDatasetOrigDatablock: Test OrigDatablocks and their relation 
       .expect(TestData.SuccessfulDeleteStatusCode)
       .expect("Content-Type", /json/);
   });
+
+  // Ingestors often send the totals with the dataset and then create the
+  // origdatablock for the same files; the files must not be counted twice.
+  // Ingestors may send the totals with the dataset and then create the
+  // origdatablock for the same files; the files must not be counted twice.
+  it("0270: ignores size and numberOfFiles sent when creating a raw dataset", async () => {
+    return request(appUrl)
+      .post("/api/v3/Datasets")
+      .send({
+        ...TestData.RawCorrect,
+        size: 1,
+        numberOfFiles: 1,
+      })
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+      .expect(TestData.EntryCreatedStatusCode)
+      .expect("Content-Type", /json/)
+      .then((res) => {
+        res.body.should.have.property("size").and.equal(0);
+        res.body.should.have.property("numberOfFiles").and.equal(0);
+        datasetPid = encodeURIComponent(res.body["pid"]);
+      });
+  });
+
+  it("0280: adds an origDatablock to that dataset", async () => {
+    return request(appUrl)
+      .post(`/api/v3/datasets/${datasetPid}/origdatablocks`)
+      .send(origDatablockData1)
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+      .expect(TestData.EntryCreatedStatusCode)
+      .expect("Content-Type", /json/);
+  });
+
+  it("0290: dataset size and numberOfFiles should be replaced by the origDatablock's, not added to", async () => {
+    return request(appUrl)
+      .get("/api/v3/Datasets/" + datasetPid)
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenAdminIngestor}` })
+      .expect(TestData.SuccessfulGetStatusCode)
+      .expect("Content-Type", /json/)
+      .then((res) => {
+        res.body.should.have
+          .property("size")
+          .and.equal(origDatablockData1.size);
+        res.body.should.have
+          .property("numberOfFiles")
+          .and.equal(origDatablockData1.dataFileList.length);
+      });
+  });
+
+  it("0300: should delete the dataset", async () => {
+    return request(appUrl)
+      .delete(`/api/v3/Datasets/${datasetPid}`)
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenArchiveManager}` })
+      .expect(TestData.SuccessfulDeleteStatusCode)
+      .expect("Content-Type", /json/);
+  });
 });

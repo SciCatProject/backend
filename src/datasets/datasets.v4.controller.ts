@@ -84,6 +84,8 @@ import { IncludeValidationPipe } from "src/common/pipes/include-validation.pipe"
 import { PidValidationPipe } from "./pipes/pid-validation.pipe";
 import { FilterValidationPipe } from "src/common/pipes/filter-validation.pipe";
 import { getSwaggerDatasetFilterContent } from "./types/dataset-filter-content";
+import { DATASET_SIZE_AND_FILES_FIELDS } from "./types/dataset-size-and-files";
+import { omit } from "lodash";
 
 import { ScientificMetadataValidationPipe } from "./pipes/scientific-metadata-validation.pipe";
 import { HistoryClass } from "./schemas/history.schema";
@@ -751,10 +753,12 @@ Set \`content-type\` header to \`application/merge-patch+json\` if you would lik
         `Failed to compare scientific metadata to include both value and units`,
       );
     }
+    // ignore size and number of files sent by the client, only (orig)datablocks set them
+    const datasetPatch = omit(updateDatasetDto, DATASET_SIZE_AND_FILES_FIELDS);
     const updateDatasetDtoForService =
       request.headers["content-type"] === "application/merge-patch+json"
-        ? jmp.apply(foundDataset, updateDatasetDto)
-        : updateDatasetDto;
+        ? jmp.apply(foundDataset, datasetPatch)
+        : datasetPatch;
     const unmodifiedSince = parseDate(request.headers["if-unmodified-since"]);
     const updatedDataset = await this.datasetsService.findByIdAndUpdate(
       pid,

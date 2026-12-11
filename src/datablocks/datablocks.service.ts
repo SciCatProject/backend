@@ -148,6 +148,7 @@ export class DatablocksService {
   ): Promise<void> {
     await this.datasetsService.updateDatasetSizeAndFiles(
       pid,
+      this.datablockModel,
       { size: "packedSize", numberOfFiles: "numberOfFilesArchived" },
       newDocument,
       oldDocument,

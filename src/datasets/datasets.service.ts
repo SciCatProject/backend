@@ -12,7 +12,7 @@ import { ConfigService } from "@nestjs/config";
 import { REQUEST } from "@nestjs/core";
 import { InjectModel } from "@nestjs/mongoose";
 import { Request } from "express";
-import { isEmpty } from "lodash";
+import { isEmpty, omit, pick } from "lodash";
 import {
   FilterQuery,
   Model,
@@ -70,8 +70,19 @@ import { DatasetOpenSearchDto } from "src/opensearch/dto/dataset-opensearch.dto"
 import { plainToInstance } from "class-transformer";
 import { DATASET_OPENSEARCH_PROJECTION } from "../opensearch/utils/dataset-opensearch.utils";
 import { withOCCFilter } from "./utils/occ-util";
-import { Datablock } from "src/datablocks/schemas/datablock.schema";
-import { OrigDatablock } from "src/origdatablocks/schemas/origdatablock.schema";
+import {
+  Datablock,
+  DatablockDocument,
+} from "src/datablocks/schemas/datablock.schema";
+import {
+  OrigDatablock,
+  OrigDatablockDocument,
+} from "src/origdatablocks/schemas/origdatablock.schema";
+import {
+  DATASET_SIZE_AND_FILES_FIELDS,
+  DatasetSizeAndFilesUpdateMode,
+  DatasetSizeKeys,
+} from "./types/dataset-size-and-files";
 import { castWhereFilter } from "./utils/pipeline.util";
 import { toOpensearchDocument } from "src/opensearch/utils/opensearch.util";
 
@@ -185,7 +196,10 @@ export class DatasetsService {
 
     const createdDataset = new this.datasetModel(
       // insert created and updated fields
-      addCreatedByFields(createDatasetDto, username),
+      addCreatedByFields(
+        omit(createDatasetDto, DATASET_SIZE_AND_FILES_FIELDS),
+        username,
+      ),
     );
 
     const savedDataset = await createdDataset.save();
@@ -468,7 +482,9 @@ export class DatasetsService {
     // TODO: This might need a discussion.
     // NOTE: _id, pid and some other fields should not be touched in any case.
     const updatedDatasetInput = {
-      ...updateDatasetDto,
+      ...omit(updateDatasetDto, DATASET_SIZE_AND_FILES_FIELDS),
+      // keep the current size and number of files, only (orig)datablocks set them
+      ...pick(existingDataset.toObject(), DATASET_SIZE_AND_FILES_FIELDS),
       pid: existingDataset.pid,
       createdBy: existingDataset.createdBy,
       createdAt: existingDataset.createdAt,
@@ -696,12 +712,20 @@ export class DatasetsService {
 
   async updateDatasetSizeAndFiles<T extends Datablock | OrigDatablock>(
     pid: string,
-    sizeKeys:
-      | { size: "size"; numberOfFiles: "numberOfFiles" }
-      | { size: "packedSize"; numberOfFiles: "numberOfFilesArchived" },
+    model: Model<DatablockDocument> | Model<OrigDatablockDocument>,
+    sizeKeys: DatasetSizeKeys,
     newDocument?: T,
     oldDocument?: T,
   ): Promise<void> {
+    const mode = this.configService.get<DatasetSizeAndFilesUpdateMode>(
+      "datasetSizeAndFilesUpdateMode",
+    );
+    if (mode === DatasetSizeAndFilesUpdateMode.None) return;
+    if (mode === DatasetSizeAndFilesUpdateMode.Recompute) {
+      await this.recomputeDatasetSizeAndFiles(pid, model, sizeKeys);
+      return;
+    }
+
     const newSize = (newDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
     const newFiles = newDocument?.dataFileList?.length ?? 0;
     const oldSize = (oldDocument?.[sizeKeys.size as keyof T] ?? 0) as number;
@@ -713,5 +737,41 @@ export class DatasetsService {
     };
 
     await this.datasetModel.updateOne({ _id: pid }, { $inc: delta }).exec();
+  }
+
+  // Sums the size and number of files of all the dataset's (orig)datablocks and
+  // replaces the dataset's values. Reads every block of the dataset, so it gets
+  // slower the more blocks a dataset has.
+  private async recomputeDatasetSizeAndFiles(
+    pid: string,
+    model: Model<DatablockDocument> | Model<OrigDatablockDocument>,
+    sizeKeys: DatasetSizeKeys,
+  ): Promise<void> {
+    const [totals] = await model
+      .aggregate<{ size: number; numberOfFiles: number }>([
+        { $match: { datasetId: pid } },
+        {
+          $group: {
+            _id: null,
+            size: { $sum: `$${sizeKeys.size}` },
+            numberOfFiles: {
+              $sum: { $size: { $ifNull: ["$dataFileList", []] } },
+            },
+          },
+        },
+      ])
+      .exec();
+
+    await this.datasetModel
+      .updateOne(
+        { _id: pid },
+        {
+          $set: {
+            [sizeKeys.size]: totals?.size ?? 0,
+            [sizeKeys.numberOfFiles]: totals?.numberOfFiles ?? 0,
+          },
+        },
+      )
+      .exec();
   }
 }

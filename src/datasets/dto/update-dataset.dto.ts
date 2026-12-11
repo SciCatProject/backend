@@ -100,6 +100,7 @@ export class UpdateDatasetDto extends OwnableDto {
     type: Number,
     default: 0,
     required: false,
+    readOnly: true,
     description:
       "Total size of all source files contained in source folder on disk when unpacked.",
   })
@@ -111,6 +112,7 @@ export class UpdateDatasetDto extends OwnableDto {
     type: Number,
     default: 0,
     required: false,
+    readOnly: true,
     description:
       "Total size of all datablock package files created for this dataset.",
   })
@@ -122,6 +124,7 @@ export class UpdateDatasetDto extends OwnableDto {
     type: Number,
     default: 0,
     required: false,
+    readOnly: true,
     description:
       "Total number of files in all OrigDatablocks for this dataset.",
   })
@@ -133,6 +136,7 @@ export class UpdateDatasetDto extends OwnableDto {
     type: Number,
     default: 0,
     required: false,
+    readOnly: true,
     description: "Total number of files in all Datablocks for this dataset.",
   })
   @IsOptional()
