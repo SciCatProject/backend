@@ -346,6 +346,49 @@ describe("1191: Jobs: Test Backwards Compatibility", () => {
       });
   });
 
+  it("0085: List via /api/v3 the anonymous job with where, fields and limits, as a user from ADMIN_GROUPS", async () => {
+    const filter = {
+      where: {
+        id: decodeURIComponent(encodedJobOwnedByAdmin),
+        jobStatusMessage: { inq: ["custom_message"] },
+      },
+      fields: ["id", "jobStatusMessage"],
+      limits: { skip: 0, limit: 1 },
+    };
+    return request(appUrl)
+      .get("/api/v3/Jobs")
+      .query({ filter: JSON.stringify(filter) })
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenAdmin}` })
+      .expect(TestData.SuccessfulGetStatusCode)
+      .expect("Content-Type", /json/)
+      .then((res) => {
+        res.body.should.be.an("array").and.have.length(1);
+        res.body[0].should.have
+          .property("id")
+          .to.be.equal(decodeURIComponent(encodedJobOwnedByAdmin));
+        res.body[0].should.have
+          .property("jobStatusMessage")
+          .to.be.equal("custom_message");
+      });
+  });
+
+  it("0086: List via /api/v3 with skip past the only match, which returns none", async () => {
+    const filter = {
+      where: { id: decodeURIComponent(encodedJobOwnedByAdmin) },
+      limits: { skip: 1, limit: 1 },
+    };
+    return request(appUrl)
+      .get("/api/v3/Jobs")
+      .query({ filter: JSON.stringify(filter) })
+      .set("Accept", "application/json")
+      .set({ Authorization: `Bearer ${accessTokenAdmin}` })
+      .expect(TestData.SuccessfulGetStatusCode)
+      .then((res) => {
+        res.body.should.be.an("array").and.have.length(0);
+      });
+  });
+
   it("0090: Add via /api/v3 a new job with emailJobInitiator for user5.1 in #datasetOwner auth, as a user from ADMIN_GROUPS", async () => {
     jobCreateDtoForUser51 = {
       ...jobOwnerAccess,
