@@ -4,6 +4,7 @@
  * https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview
  */
 import { SentMessageInfo, Transport } from "nodemailer";
+import addressparser from "nodemailer/lib/addressparser";
 import MailMessage from "nodemailer/lib/mailer/mail-message";
 import { HttpService } from "@nestjs/axios";
 import { Address } from "nodemailer/lib/mailer";
@@ -33,20 +34,27 @@ interface Recipient {
   emailAddress: EmailAddress;
 }
 
-function getAddress(address: string | Address): EmailAddress {
-  return typeof address === "object" ? address : { address };
-}
-
 function getRecipientList(
   recipients: string | Address | (string | Address)[],
 ): Recipient[] {
-  if (Array.isArray(recipients)) {
-    return recipients.map((recipient: string | Address) => {
-      return { emailAddress: getAddress(recipient) };
-    });
+  const result: Recipient[] = [];
+  for (const recipient of [recipients].flat()) {
+    if (typeof recipient !== "string") {
+      result.push({ emailAddress: recipient });
+      continue;
+    }
+    // A string can list several addresses, comma-separated (as rendered
+    // from a template): parse it as nodemailer's SMTP transport does, quoted
+    // names included
+    for (const { name, address } of addressparser(recipient, {
+      flatten: true,
+    })) {
+      if (address) {
+        result.push({ emailAddress: name ? { name, address } : { address } });
+      }
+    }
   }
-
-  return [{ emailAddress: getAddress(recipients) }];
+  return result;
 }
 
 // Define the Microsoft Graph Transport class
