@@ -432,8 +432,8 @@ export class JobsController {
     type: String,
     content: getSwaggerJobFilterContent({
       where: true,
-      include: false,
-      fields: false,
+      include: true,
+      fields: true,
       limits: true,
     }),
   })
@@ -450,10 +450,10 @@ export class JobsController {
       "filter",
       ...V3_FILTER_TO_V4_PIPE,
       new FilterValidationPipe(ALLOWED_JOB_KEYS, ALLOWED_JOB_FILTER_KEYS, {
-        where: false,
+        where: true,
         include: true,
         fields: true,
-        limits: false,
+        limits: true,
       }),
       new IncludeValidationPipe(),
     )
