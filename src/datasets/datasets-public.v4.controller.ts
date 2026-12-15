@@ -298,6 +298,8 @@ export class DatasetsPublicV4Controller {
     type: String,
     required: false,
     isArray: true,
+    style: "form",
+    explode: true,
   })
   async findByIdPublic(
     @Param("pid") id: string,
