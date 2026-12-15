@@ -425,7 +425,8 @@ export class DatasetsService {
     userGroups?: string[],
   ): Promise<FilterQuery<DatasetDocument>> {
     const text = where.$text?.$search;
-    if (!text || !(await this.isOpensearchReady())) {
+    // OpenSearch matches everything for blank text, MongoDB matches nothing
+    if (!text?.trim() || !(await this.isOpensearchReady())) {
       return where;
     }
 

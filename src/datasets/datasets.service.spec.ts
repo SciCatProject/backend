@@ -338,6 +338,13 @@ describe("DatasetsService", () => {
       });
     });
 
+    it("should keep the MongoDB text filter when the text is only whitespace", async () => {
+      const where = { $text: { $search: "   " } };
+
+      await expect(service.applyOpensearchText(where)).resolves.toEqual(where);
+      expect(search).not.toHaveBeenCalled();
+    });
+
     it("should keep the MongoDB text filter when OpenSearch fails", async () => {
       search.mockRejectedValue(new Error("connection refused"));
       const where = { $text: { $search: "water" } };
